@@ -1,0 +1,4439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tensor Pipeline Studio v6 (MoE, Loss & Backprop)</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --panel: #ffffff;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --accent-border: #93c5fd;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --green-border: #6ee7b7;
+    --purple: #7c3aed;
+    --purple-soft: #f5f3ff;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --rose: #e11d48;
+    --rose-soft: #fff1f2;
+    --rose-border: #fda4af;
+    --shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    z-index: 10;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.01em;
+  }
+  .brand-badge {
+    background: var(--accent);
+    color: white;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    letter-spacing: 0.04em;
+  }
+
+  .shape-bar, .train-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    padding: 4px 10px;
+    border-radius: 8px;
+  }
+  .train-bar {
+    background: var(--rose-soft);
+    border-color: var(--rose-border);
+  }
+  .shape-bar-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .train-bar .shape-bar-title {
+    color: var(--rose);
+  }
+  .shape-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .shape-control input, .shape-control select {
+    width: 52px;
+    padding: 3px 5px;
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid var(--accent-border);
+    border-radius: 5px;
+    background: #ffffff;
+    color: var(--text);
+    text-align: center;
+  }
+  .train-bar .shape-control input {
+    border-color: var(--rose-border);
+    width: 58px;
+  }
+  .shape-control select {
+    width: auto;
+    padding: 3px 6px;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  button {
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.12s ease;
+  }
+  button:hover {
+    background: #f1f5f9;
+    border-color: #94a3b8;
+  }
+  button.btn-primary-rose {
+    background: var(--rose);
+    color: #ffffff;
+    border-color: var(--rose);
+  }
+  button.btn-primary-rose:hover {
+    background: #be123c;
+  }
+  button.btn-soft-rose {
+    background: #ffffff;
+    color: var(--rose);
+    border-color: var(--rose-border);
+  }
+  button.btn-soft-rose:hover {
+    background: #ffe4e6;
+  }
+  button.insert-btn {
+    margin-top: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    width: fit-content;
+  }
+  button.insert-btn:hover {
+    background: #dbeafe;
+  }
+
+  .view-toggle, .input-toggle {
+    display: inline-flex;
+    background: #f1f5f9;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 2px;
+  }
+  .view-toggle button, .input-toggle button {
+    border: none;
+    background: transparent;
+    padding: 3px 8px;
+    font-size: 11.5px;
+    border-radius: 4px;
+  }
+  .view-toggle button.active, .input-toggle button.active {
+    background: #ffffff;
+    color: var(--accent);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+  .view-toggle button.active.grad-mode {
+    color: var(--rose);
+  }
+
+  .zoom-group {
+    display: inline-flex;
+    align-items: center;
+    background: #f1f5f9;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 2px;
+  }
+  .zoom-group button {
+    border: none;
+    background: transparent;
+    padding: 3px 7px;
+    font-size: 13px;
+  }
+  .zoom-group button:hover {
+    background: white;
+  }
+  .zoom-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    min-width: 40px;
+    text-align: center;
+    color: var(--text);
+  }
+
+  .workspace {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  aside.palette {
+    width: 244px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow-y: auto;
+    padding: 14px;
+    gap: 14px;
+  }
+  .palette-section-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .palette-hint {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.4;
+    margin-bottom: 4px;
+  }
+  .palette-item {
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 7px;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.1s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .palette-item:hover {
+    border-color: var(--accent);
+    box-shadow: 0 3px 8px rgba(37, 99, 235, 0.12);
+    transform: translateY(-1px);
+  }
+  .palette-item:active {
+    cursor: grabbing;
+  }
+  .palette-item-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 12.5px;
+  }
+  .palette-tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+  }
+  .tag-proj { background: var(--accent-soft); color: var(--accent); }
+  .tag-act { background: var(--green-soft); color: var(--green); }
+  .tag-norm { background: var(--purple-soft); color: var(--purple); }
+  .tag-attn { background: var(--amber-soft); color: var(--amber); }
+  .tag-res { background: var(--rose-soft); color: var(--rose); }
+
+  .palette-item-desc {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .canvas-viewport {
+    flex: 1;
+    position: relative;
+    overflow: auto;
+    background-color: #f8fafc;
+    background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  .canvas-stage {
+    transform-origin: 0 0;
+    padding: 28px 48px 80px 28px;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0;
+    min-width: 100%;
+    min-height: 100%;
+  }
+
+  .drop-slot {
+    width: 84px;
+    min-height: 260px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+    transition: width 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    border-radius: 10px;
+    border: 1.5px dashed #94a3b8;
+    background: rgba(255, 255, 255, 0.72);
+    margin: 0 4px;
+    padding: 6px;
+    text-align: center;
+    cursor: pointer;
+  }
+  .drop-slot-arrow {
+    font-size: 16px;
+    font-weight: 700;
+    color: #475569;
+    line-height: 1.2;
+  }
+  .drop-slot-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: #475569;
+    margin-top: 2px;
+  }
+  .drop-slot-quick {
+    margin-top: 8px;
+    padding: 2px 6px;
+    font-size: 10px;
+    border-radius: 4px;
+    background: #ffffff;
+    border: 1px solid var(--border-strong);
+    color: var(--accent);
+  }
+  .drop-slot.drag-over {
+    width: 104px;
+    background: rgba(37, 99, 235, 0.16);
+    border: 2px dashed var(--accent);
+  }
+  .drop-slot.drag-over .drop-slot-arrow,
+  .drop-slot.drag-over .drop-slot-label {
+    color: var(--accent);
+  }
+
+  .drag-ghost {
+    position: fixed;
+    pointer-events: none;
+    z-index: 9999;
+    background: var(--panel);
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    padding: 8px 12px;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--accent);
+    display: none;
+  }
+
+  .node-card {
+    background: var(--panel);
+    border: 1.5px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    min-width: 270px;
+    max-width: 440px;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .node-card.input-card {
+    border-color: var(--accent);
+  }
+  .node-card.target-card {
+    border-color: var(--green);
+  }
+  .node-card.loss-card {
+    border-color: var(--rose);
+    min-width: 290px;
+  }
+  .node-card.involved-card {
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22);
+  }
+  .node-card.involved-grad-card {
+    border-color: #fb7185;
+    box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.20);
+  }
+  .node-header {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: #f8fafc;
+  }
+  .target-card .node-header {
+    background: var(--green-soft);
+  }
+  .loss-card .node-header {
+    background: var(--rose-soft);
+  }
+  .node-title-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+  .node-title {
+    font-weight: 700;
+    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .shape-pill {
+    display: inline-block;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent-border);
+    padding: 2px 7px;
+    border-radius: 5px;
+    margin-top: 4px;
+    width: fit-content;
+  }
+  .shape-pill.green {
+    background: #ffffff;
+    color: var(--green);
+    border-color: var(--green-border);
+  }
+  .shape-pill.rose {
+    background: #ffffff;
+    color: var(--rose);
+    border-color: var(--rose-border);
+  }
+  .node-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .icon-btn {
+    padding: 3px 6px;
+    font-size: 11px;
+    border-radius: 4px;
+    color: var(--muted);
+  }
+  .icon-btn.danger:hover {
+    color: var(--rose);
+    border-color: var(--rose);
+    background: var(--rose-soft);
+  }
+
+  .node-controls {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    background: #ffffff;
+    align-items: flex-end;
+  }
+  .control-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .control-field input, .control-field select {
+    width: 68px;
+    padding: 4px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    color: var(--text);
+    background: #f8fafc;
+  }
+  .control-field select {
+    width: auto;
+  }
+
+  .node-body {
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .formula-box {
+    font-family: "Times New Roman", Georgia, serif;
+    font-size: 13px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 9px;
+    color: var(--text);
+  }
+  .formula-box.grad-formula {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #881337;
+    margin-top: 4px;
+  }
+
+  .loss-readout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+    border: 1.5px solid var(--rose-border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .loss-readout-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #9f1239;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .loss-readout-val {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--rose);
+  }
+  .loss-history {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    color: var(--muted);
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+  }
+
+  .matrix-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    margin-bottom: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .matrix-section-label.grad-label {
+    color: var(--rose);
+  }
+  .matrix-wrapper {
+    display: inline-flex;
+    align-items: stretch;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 2px 0;
+  }
+  .bracket-left, .bracket-right {
+    width: 6px;
+    border-top: 2px solid #334155;
+    border-bottom: 2px solid #334155;
+    flex-shrink: 0;
+  }
+  .bracket-left { border-left: 2px solid #334155; margin-right: 3px; }
+  .bracket-right { border-right: 2px solid #334155; margin-left: 3px; }
+
+  .grad-bracket .bracket-left,
+  .grad-bracket .bracket-right {
+    border-color: #be123c;
+  }
+
+  .matrix-table {
+    border-collapse: separate;
+    border-spacing: 2px;
+  }
+  .matrix-table td {
+    padding: 0;
+    border-radius: 5px;
+    transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  }
+
+  .cell-input {
+    width: 50px;
+    padding: 3px 4px;
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 4px;
+    background: #ffffff;
+    color: var(--text);
+    transition: all 0.12s ease;
+  }
+  .cell-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .cell-input.target-input {
+    border-color: var(--green-border);
+    background: #f0fdf4;
+  }
+  .cell-input.target-input:focus {
+    border-color: var(--green);
+    background: #dcfce7;
+  }
+  .cell-input.involved-cell {
+    border: 2px solid #60a5fa;
+    background: #eff6ff;
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.35);
+    font-weight: 700;
+    color: #1d4ed8;
+  }
+  .cell-input.involved-grad-cell {
+    border: 2px solid #fb7185;
+    background: #fff1f2;
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.30);
+    font-weight: 700;
+    color: #be123c;
+  }
+
+  .cell-val {
+    min-width: 50px;
+    padding: 3px 5px;
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    border-radius: 4px;
+    background: #f1f5f9;
+    color: var(--text);
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    transition: all 0.12s ease;
+  }
+  .cell-val:hover {
+    border-color: #93c5fd;
+    background: var(--accent-soft);
+  }
+  .cell-val.involved-cell {
+    border: 2px solid #60a5fa;
+    background: #eff6ff;
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.35);
+    font-weight: 700;
+    color: #1d4ed8;
+  }
+  .cell-val.selected-cell {
+    border: 2px solid #2563eb;
+    background: #dbeafe;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.35);
+    font-weight: 700;
+    color: #1e3a8a;
+  }
+
+  .cell-grad {
+    min-width: 52px;
+    padding: 3px 5px;
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    border-radius: 4px;
+    background: #fff1f2;
+    color: #9f1239;
+    cursor: pointer;
+    border: 1.5px solid #fecdd3;
+    transition: all 0.12s ease;
+  }
+  .cell-grad:hover {
+    border-color: #fb7185;
+    background: #ffe4e6;
+  }
+  .cell-grad.selected-grad-cell {
+    border: 2px solid #e11d48;
+    background: #ffe4e6;
+    box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.30);
+    font-weight: 700;
+    color: #881337;
+  }
+  .cell-grad.involved-grad-cell {
+    border: 2px solid #fb7185;
+    background: #ffe4e6;
+    box-shadow: 0 0 0 2px rgba(244, 63, 94, 0.25);
+    font-weight: 700;
+    color: #be123c;
+  }
+
+  .cell-val.zeroed {
+    color: #94a3b8;
+  }
+  .cell-val.involved-cell.zeroed, .cell-val.selected-cell.zeroed {
+    color: #1d4ed8;
+  }
+
+  .dual-grid-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .inspector-bar {
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 9px 16px;
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .inspector-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .inspector-badge.fwd {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent-border);
+  }
+  .inspector-badge.bwd {
+    background: var(--rose-soft);
+    color: var(--rose);
+    border: 1px solid var(--rose-border);
+  }
+  .inspector-trace {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    color: var(--text);
+    background: #f1f5f9;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    overflow-x: auto;
+    white-space: nowrap;
+    flex: 1;
+  }
+  .inspector-trace.bwd-trace {
+    background: #fff1f2;
+    border-color: #fecdd3;
+    color: #881337;
+  }
+  .clear-hl-btn {
+    font-size: 11.5px;
+    padding: 4px 8px;
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
+  }
+
+  .moe-panel {
+    background: #f8fafc;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .moe-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .moe-panel-header select {
+    padding: 2px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    background: #ffffff;
+    color: var(--text);
+  }
+  .moe-pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .moe-expert-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: #ffffff;
+    color: var(--muted);
+  }
+  .moe-expert-badge.active-expert {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .moe-expert-box {
+    border: 1px solid var(--border);
+    background: #ffffff;
+    border-radius: 7px;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .moe-expert-box.inactive-expert {
+    opacity: 0.72;
+    background: #f8fafc;
+  }
+  .moe-expert-title {
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--text);
+  }
+  .moe-weight-tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #f1f5f9;
+    color: var(--muted);
+  }
+  .moe-weight-tag.routed {
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid var(--green-border);
+  }
+
+  /* ---------- Text front-end (sentence -> dictionary -> embedding) ---------- */
+  .node-card.text-card { border-color: #0d9488; }
+  .node-card.text-card .node-header { background: #f0fdfa; }
+  .shape-pill.teal { background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; }
+  .text-field {
+    width: 100%; padding: 7px 9px; font-size: 13px; font-weight: 600;
+    border: 1.5px solid #5eead4; border-radius: 6px; background: #fff; color: var(--text);
+  }
+  .text-field:focus { outline: none; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,0.15); }
+  .token-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .token-chip {
+    display: inline-flex; flex-direction: column; align-items: center;
+    border: 1px solid #99f6e4; background: #f0fdfa; border-radius: 6px;
+    padding: 3px 8px; font-size: 12px; font-weight: 700; color: #0f766e;
+  }
+  .token-chip small { font-size: 10px; color: var(--muted); font-weight: 600; }
+  .vocab-scroll { max-height: 230px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+  .vocab-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .vocab-table th, .vocab-table td { padding: 3px 7px; border-bottom: 1px solid var(--border); text-align: left; }
+  .vocab-table th { position: sticky; top: 0; background: #f8fafc; font-size: 10.5px; text-transform: uppercase; color: var(--muted); }
+  .vocab-table tr.used { background: #f0fdfa; font-weight: 700; color: #0f766e; }
+  .vocab-table .mini-x { padding: 0 6px; font-size: 11px; line-height: 1.5; color: var(--rose); border-color: var(--rose-border); }
+  .add-word-row { display: flex; gap: 6px; }
+  .add-word-row .text-field { padding: 4px 8px; font-size: 12px; }
+  .row-label { font-size: 11px; font-weight: 700; color: #0f766e; padding-right: 8px; white-space: nowrap; text-align: right; }
+  .emb-scroll { max-height: 250px; overflow: auto; }
+  .emb-scroll .cell-input, .emb-scroll .cell-grad { min-width: 62px; }
+  .lookup-row { font-size: 11.5px; padding: 3px 7px; background: #f0fdfa; border: 1px solid #ccfbf1; border-radius: 5px; margin-bottom: 3px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .flow-link {
+    align-self: flex-start; margin-top: 60px; flex-shrink: 0; width: 44px; text-align: center;
+    color: #0d9488; font-weight: 800; font-size: 18px;
+    border-top: 2px dashed #5eead4; padding-top: 0; position: relative; height: 0;
+  }
+  .flow-link span { position: absolute; left: 50%; top: -14px; transform: translateX(-50%); background: #f8fafc; padding: 0 3px; }
+  button.toggle-on { background: #f0fdfa; color: #0f766e; border-color: #5eead4; }
+
+  /* ---------- Image front-end (image -> patches -> patch embedding) ---------- */
+  .px-grid { display: grid; width: 192px; aspect-ratio: 1; border: 1.5px solid #0d9488; border-radius: 4px; overflow: hidden; cursor: crosshair; background: #000; touch-action: none; user-select: none; }
+  .px-grid > div { border-right: 1px solid rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.06); }
+  .px-grid > div.edge-r { border-right: 2px solid #14b8a6; }
+  .px-grid > div.edge-b { border-bottom: 2px solid #14b8a6; }
+  .patch-thumbs { display: grid; gap: 4px; }
+  .patch-thumb { position: relative; }
+  .patch-thumb .px-mini { display: grid; aspect-ratio: 1; border: 1px solid #5eead4; border-radius: 3px; overflow: hidden; background: #000; }
+  .patch-thumb small { position: absolute; top: -1px; left: 2px; font-size: 9px; font-weight: 800; color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+  .img-btn-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .img-btn-row button, .img-btn-row label.file-btn { font-size: 11px; padding: 3px 8px; }
+  label.file-btn { display: inline-flex; align-items: center; cursor: pointer; border: 1px solid #5eead4; background: #f0fdfa; color: #0f766e; border-radius: 6px; font-weight: 700; }
+  .flat-scroll { max-height: 190px; overflow: auto; max-width: 100%; }
+  .flat-scroll .matrix-table td.flat-cell { font-size: 10.5px; font-family: ui-monospace, Menlo, Consolas, monospace; padding: 1px 6px; min-width: 42px; text-align: right; color: var(--text); }
+  .mode-group { display: inline-flex; align-items: center; gap: 6px; }
+  .mode-group > span { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+
+  /* ---------- Output head (logits -> probabilities -> next token -> next word) ---------- */
+  .node-card.head-card { border-color: #7c3aed; }
+  .node-card.head-card .node-header { background: #f5f3ff; }
+  .shape-pill.violet { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
+  .flow-link.violet { color: #7c3aed; border-top-color: #c4b5fd; }
+  .flow-link.violet span { color: #7c3aed; }
+  .head-table { border-collapse: collapse; font-size: 11.5px; }
+  .head-table th { position: sticky; top: 0; background: #f5f3ff; color: #6d28d9; font-size: 10.5px; padding: 3px 7px; white-space: nowrap; z-index: 1; }
+  .head-table td { padding: 2px 3px; text-align: center; }
+  .head-table td.hl { padding: 2px 3px; }
+  .head-table td.row-label { text-align: right; color: #6d28d9; }
+  .logit-cell, .prob-cell { display: block; min-width: 54px; padding: 3px 4px; border-radius: 4px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; border: 1px solid transparent; }
+  .logit-cell { background: #f8fafc; border-color: #e2e8f0; }
+  .logit-cell.argmax { background: #ede9fe; border-color: #a78bfa; font-weight: 800; color: #5b21b6; }
+  .prob-cell.argmax { font-weight: 800; }
+  .prob-cell.is-target { outline: 2px solid #0d9488; outline-offset: -1px; }
+  .next-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .next-table th, .next-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+  .next-table th { font-size: 10.5px; text-transform: uppercase; color: var(--muted); }
+  .next-table tr.last-row { background: #f5f3ff; font-weight: 800; color: #5b21b6; }
+  .cand-row { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 3px; }
+  .cand-row .cand-name { width: 64px; font-weight: 700; color: #5b21b6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cand-bar { height: 10px; border-radius: 3px; background: #7c3aed; min-width: 2px; }
+  .cand-pct { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; color: var(--muted); }
+  .next-word-big { text-align: center; padding: 10px 8px; border: 1.5px solid #a78bfa; border-radius: 10px; background: #faf5ff; }
+  .next-word-big .ctx { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .next-word-big .word { font-size: 26px; font-weight: 800; color: #5b21b6; }
+  .next-word-big .conf { font-size: 11.5px; color: #6d28d9; margin-top: 2px; }
+  button.violet-btn { background: #7c3aed; color: #fff; border-color: #6d28d9; font-weight: 700; }
+  button.violet-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .tgt-select { padding: 2px 4px; font-size: 12px; border: 1px solid #5eead4; border-radius: 5px; background: #fff; max-width: 110px; }
+
+  .px-mini { display: grid; aspect-ratio: 1; border: 1px solid #5eead4; border-radius: 3px; overflow: hidden; background: #000; }
+  .ds-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+  .ds-item { position: relative; width: 58px; border: 2px solid var(--border); border-radius: 7px; padding: 3px; cursor: pointer; background: #fff; }
+  .ds-item.active { border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,0.18); }
+  .ds-item small { display: block; font-size: 9.5px; font-weight: 700; color: #0f766e; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 2px; }
+  .ds-item .ds-x { position: absolute; top: -8px; right: -8px; width: 17px; height: 17px; padding: 0; line-height: 15px; font-size: 10px; border-radius: 50%; border: 1px solid var(--rose-border); color: var(--rose); background: #fff; }
+  .class-row { display: flex; gap: 4px; align-items: center; margin-bottom: 3px; }
+  .class-row .text-field { padding: 3px 7px; font-size: 12px; }
+  .class-row .cid { font-size: 10.5px; font-weight: 800; color: #6d28d9; width: 18px; }
+  .cls-thumb { width: 78px; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<div id="dragGhost" class="drag-ghost"></div>
+
+<header>
+  <div class="brand">
+    <span class="brand-badge">TENSOR STUDIO</span>
+    <span>Autodiff, Backprop &amp; MoE</span>
+  </div>
+
+  <div class="shape-bar">
+    <span class="shape-bar-title">Input</span>
+    <label class="shape-control" title="Batch Size (B)">
+      <span>B:</span>
+      <input id="topBatchInput" type="number" min="1" max="8" value="1">
+    </label>
+    <label class="shape-control" title="Sequence Length (L)">
+      <span>L:</span>
+      <input id="topSeqInput" type="number" min="1" max="12" value="5">
+    </label>
+    <label class="shape-control" title="Feature Dimension (D)">
+      <span>D:</span>
+      <input id="topDimInput" type="number" min="1" max="8" value="2">
+    </label>
+    <label class="shape-control" id="topBatchSliceWrap" style="display:none;" title="Active Batch Slice">
+      <span>Slice:</span>
+      <select id="topBatchSliceSelect"></select>
+    </label>
+  </div>
+
+  <div class="train-bar">
+    <span class="shape-bar-title">Backprop</span>
+    <label class="shape-control" title="Learning Rate (η)">
+      <span>LR (η):</span>
+      <input id="lrInput" type="number" step="0.05" min="0.001" max="10" value="0.1">
+    </label>
+    <button id="stepSgdBtn" type="button" class="btn-primary-rose" title="Apply 1 SGD update: W ← W − η·∂L/∂W">Step SGD</button>
+    <button id="train10Btn" type="button" class="btn-soft-rose" title="Run 10 SGD optimization steps">Train ×10</button>
+  </div>
+
+  <div class="toolbar">
+    <div class="view-toggle" title="Choose whether cards display Forward values, Backward Gradients, or Both">
+      <button id="viewFwdBtn" type="button" data-mode="forward">Forward</button>
+      <button id="viewBothBtn" type="button" data-mode="both" class="active">Both</button>
+      <button id="viewGradBtn" type="button" data-mode="grad">Gradients ∂L</button>
+    </div>
+
+    <div class="mode-group" title="Where Input Tensor X comes from">
+      <span>Input</span>
+      <div class="input-toggle" id="inputModeToggle">
+        <button type="button" data-input="text" class="active">Text</button>
+        <button type="button" data-input="image">Image</button>
+        <button type="button" data-input="manual">Manual</button>
+      </div>
+    </div>
+    <button id="headToggleBtn" type="button" title="Add an output head: logits → softmax → next token → next word">Head: ON</button>
+    <button id="presetMoeBtn" type="button">Top-2 MoE</button>
+    <button id="presetSingleBtn" type="button">Linear + ReLU</button>
+    <button id="presetMlpBtn" type="button">2-Layer MLP</button>
+    <button id="presetTransBtn" type="button">Attention</button>
+    <button id="randWeightsBtn" type="button">Rand W</button>
+
+    <div class="zoom-group">
+      <button id="zoomOutBtn" type="button" title="Zoom Out">−</button>
+      <span class="zoom-label" id="zoomLabel">100%</span>
+      <button id="zoomInBtn" type="button" title="Zoom In">+</button>
+      <button id="zoomResetBtn" type="button" title="Reset Zoom">Fit</button>
+    </div>
+  </div>
+</header>
+
+<div class="workspace">
+  <aside class="palette" id="palette">
+    <div>
+      <div class="palette-section-title">Component Palette</div>
+      <div class="palette-hint">Drag a block onto any dashed slot on the canvas, or click "+ Insert" on a slot / "+ Append" on a block.</div>
+    </div>
+
+    <div>
+      <div class="palette-section-title">Projections &amp; Mixing</div>
+      <div class="palette-item" data-type="linear">
+        <div class="palette-item-header">
+          <span>Linear (Dense)</span>
+          <span class="palette-tag tag-proj">XW + b</span>
+        </div>
+        <div class="palette-item-desc">Projects D<sub>in</sub> → D<sub>out</sub>; computes ∂L/∂W, ∂L/∂b</div>
+        <button type="button" class="insert-btn" data-quick-type="linear">+ Append</button>
+      </div>
+
+      <div class="palette-item" data-type="moe">
+        <div class="palette-item-header">
+          <span>MoE Layer</span>
+          <span class="palette-tag tag-proj">Top-K ΣgᵢEᵢ</span>
+        </div>
+        <div class="palette-item-desc">Top-K router + E linear experts; full forward &amp; backprop</div>
+        <button type="button" class="insert-btn" data-quick-type="moe">+ Append</button>
+      </div>
+
+      <div class="palette-item" data-type="attention">
+        <div class="palette-item-header">
+          <span>Self-Attention</span>
+          <span class="palette-tag tag-attn">QKᵀ/√d</span>
+        </div>
+        <div class="palette-item-desc">Exact backward pass through Softmax(XXᵀ/√d)X</div>
+        <button type="button" class="insert-btn" data-quick-type="attention">+ Append</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="palette-section-title">Activations</div>
+      <div class="palette-item" data-type="relu">
+        <div class="palette-item-header">
+          <span>ReLU</span>
+          <span class="palette-tag tag-act">max(0, x)</span>
+        </div>
+        <div class="palette-item-desc">Gates gradient: ∂L/∂x = ∂L/∂y · 𝟙(x &gt; 0)</div>
+        <button type="button" class="insert-btn" data-quick-type="relu">+ Append</button>
+      </div>
+
+      <div class="palette-item" data-type="gelu">
+        <div class="palette-item-header">
+          <span>GELU</span>
+          <span class="palette-tag tag-act">x·Φ(x)</span>
+        </div>
+        <div class="palette-item-desc">Smooth Gaussian error linear unit + derivative</div>
+        <button type="button" class="insert-btn" data-quick-type="gelu">+ Append</button>
+      </div>
+
+      <div class="palette-item" data-type="softmax">
+        <div class="palette-item-header">
+          <span>Softmax</span>
+          <span class="palette-tag tag-act">exp/Σexp</span>
+        </div>
+        <div class="palette-item-desc">Full Jacobian-vector product along dim D</div>
+        <button type="button" class="insert-btn" data-quick-type="softmax">+ Append</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="palette-section-title">Normalization &amp; Skip</div>
+      <div class="palette-item" data-type="layernorm">
+        <div class="palette-item-header">
+          <span>LayerNorm</span>
+          <span class="palette-tag tag-norm">(x−μ)/σ</span>
+        </div>
+        <div class="palette-item-desc">Backpropagates through token μ and σ</div>
+        <button type="button" class="insert-btn" data-quick-type="layernorm">+ Append</button>
+      </div>
+
+      <div class="palette-item" data-type="residual">
+        <div class="palette-item-header">
+          <span>Residual Scale</span>
+          <span class="palette-tag tag-res">x + α·x</span>
+        </div>
+        <div class="palette-item-desc">Scales upstream gradient by (1 + α)</div>
+        <button type="button" class="insert-btn" data-quick-type="residual">+ Append</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="canvas-viewport" id="viewport">
+    <div class="canvas-stage" id="canvasStage"></div>
+  </main>
+</div>
+
+<div class="inspector-bar">
+  <span class="inspector-badge fwd" id="inspectorBadge">Forward Trace</span>
+  <div class="inspector-trace" id="inspectorTrace">Click any Forward cell (blue trace) or Gradient ∂L cell (rose chain-rule trace) to inspect.</div>
+  <button id="clearHighlightBtn" type="button" class="clear-hl-btn" style="display:none;">Clear Highlight</button>
+</div>
+
+<script>
+  const state = {
+    B: 1,
+    L: 5,
+    D: 2,
+    activeBatch: 0,
+    zoom: 1.0,
+    viewMode: 'both',
+    lossType: 'mse',
+    lr: 0.1,
+    stepCount: 0,
+    prevLoss: null,
+    inputTensor: [
+      [
+        [1.0, -2.0],
+        [0.5, 1.0],
+        [-1.0, 3.0],
+        [2.0, 0.0],
+        [0.0, -1.5]
+      ]
+    ],
+    targetTensor: [
+      [
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.0, 0.5, 0.0],
+        [0.0, 0.0, 0.5]
+      ]
+    ],
+    layers: [],
+    selection: null,
+    text: { enabled: true, sentence: '', vocab: ['<unk>'], emb: [[0, 0]], autoAdd: true },
+    head: { enabled: true, W: null, b: null, cW: null, cb: null, override: {} },
+    image: { enabled: false, S: 6, P: 2, color: 'gray', items: [], classes: ['smiley', 'gradient', 'cross'], W: null, b: null, brush: '#ffffff' }
+  };
+  const frontEndOn = () => state.text.enabled || state.image.enabled;
+  const headOn = () => state.head.enabled && (state.text.enabled || state.image.enabled);
+
+  let draggedLayerType = null;
+  let pointerDragType = null;
+  let pointerDragMoved = false;
+
+  function makeSeededRand(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return function() {
+      s = (s * 16807) % 2147483647;
+      return ((s - 1) / 2147483646) * 2 - 1;
+    };
+  }
+
+  let randCounter = 42;
+  function nextWeightVal() {
+    const r = makeSeededRand(randCounter++);
+    return Math.round(r() * 15) / 10;
+  }
+
+  function getFinalOutputDim() {
+    let currentD = state.D;
+    for (let i = 0; i < state.layers.length; i++) {
+      if (state.layers[i].type === 'linear' || state.layers[i].type === 'moe') {
+        currentD = state.layers[i].outDim;
+      }
+    }
+    return currentD;
+  }
+
+  function createLayerObject(type, inDim, customConfig = {}) {
+    const id = 'layer_' + Math.random().toString(36).slice(2, 9);
+    if (type === 'linear') {
+      const outDim = customConfig.outDim || 3;
+      const W = customConfig.W || Array.from({ length: inDim }, () =>
+        Array.from({ length: outDim }, () => nextWeightVal())
+      );
+      const b = customConfig.b || Array.from({ length: outDim }, () => nextWeightVal());
+      return { id, type, outDim, W, b };
+    }
+    if (type === 'moe') {
+      const numExperts = Math.max(2, Math.min(6, customConfig.numExperts || 3));
+      const topK = Math.max(1, Math.min(numExperts, customConfig.topK || 2));
+      const outDim = customConfig.outDim || 3;
+      const auxWeight = customConfig.auxWeight ?? 0.0;
+      const W_gate = customConfig.W_gate || Array.from({ length: inDim }, () =>
+        Array.from({ length: numExperts }, () => nextWeightVal())
+      );
+      const b_gate = customConfig.b_gate || Array.from({ length: numExperts }, () => nextWeightVal());
+      const experts = customConfig.experts || Array.from({ length: numExperts }, () => ({
+        W: Array.from({ length: inDim }, () => Array.from({ length: outDim }, () => nextWeightVal())),
+        b: Array.from({ length: outDim }, () => nextWeightVal())
+      }));
+      return { id, type, numExperts, topK, outDim, auxWeight, W_gate, b_gate, experts, inspectToken: 0 };
+    }
+    if (type === 'residual') {
+      return { id, type, alpha: customConfig.alpha ?? 0.5 };
+    }
+    return { id, type };
+  }
+
+  function syncLayerDimensions() {
+    let currentD = state.D;
+    for (let i = 0; i < state.layers.length; i++) {
+      const layer = state.layers[i];
+      if (layer.type === 'linear') {
+        const outDim = layer.outDim;
+        const newW = [];
+        for (let r = 0; r < currentD; r++) {
+          const row = [];
+          for (let c = 0; c < outDim; c++) {
+            if (layer.W[r] && typeof layer.W[r][c] === 'number') {
+              row.push(layer.W[r][c]);
+            } else {
+              row.push(nextWeightVal());
+            }
+          }
+          newW.push(row);
+        }
+        const newB = [];
+        for (let c = 0; c < outDim; c++) {
+          newB.push(typeof layer.b[c] === 'number' ? layer.b[c] : 0.1);
+        }
+        layer.W = newW;
+        layer.b = newB;
+        currentD = outDim;
+      } else if (layer.type === 'moe') {
+        const E = Math.max(2, Math.min(6, layer.numExperts || 3));
+        const K = Math.max(1, Math.min(E, layer.topK || 2));
+        const Dout = layer.outDim || 3;
+        layer.numExperts = E;
+        layer.topK = K;
+        layer.outDim = Dout;
+        if (typeof layer.inspectToken !== 'number' || layer.inspectToken >= state.L) {
+          layer.inspectToken = 0;
+        }
+
+        const newWgate = [];
+        for (let r = 0; r < currentD; r++) {
+          const row = [];
+          for (let e = 0; e < E; e++) {
+            row.push((layer.W_gate && layer.W_gate[r] && typeof layer.W_gate[r][e] === 'number')
+              ? layer.W_gate[r][e] : nextWeightVal());
+          }
+          newWgate.push(row);
+        }
+        const newBgate = [];
+        for (let e = 0; e < E; e++) {
+          newBgate.push((layer.b_gate && typeof layer.b_gate[e] === 'number')
+            ? layer.b_gate[e] : nextWeightVal());
+        }
+        layer.W_gate = newWgate;
+        layer.b_gate = newBgate;
+
+        const newExperts = [];
+        for (let e = 0; e < E; e++) {
+          const oldExp = (layer.experts && layer.experts[e]) ? layer.experts[e] : { W: [], b: [] };
+          const eW = [];
+          for (let r = 0; r < currentD; r++) {
+            const row = [];
+            for (let c = 0; c < Dout; c++) {
+              row.push((oldExp.W && oldExp.W[r] && typeof oldExp.W[r][c] === 'number')
+                ? oldExp.W[r][c] : nextWeightVal());
+            }
+            eW.push(row);
+          }
+          const eB = [];
+          for (let c = 0; c < Dout; c++) {
+            eB.push((oldExp.b && typeof oldExp.b[c] === 'number') ? oldExp.b[c] : 0.1);
+          }
+          newExperts.push({ W: eW, b: eB });
+        }
+        layer.experts = newExperts;
+        currentD = Dout;
+      }
+    }
+    syncTargetTensor();
+  }
+
+  function resizeInputTensor(newB, newL, newD) {
+    const old = state.inputTensor;
+    const next = [];
+    for (let b = 0; b < newB; b++) {
+      const seq = [];
+      for (let l = 0; l < newL; l++) {
+        const row = [];
+        for (let d = 0; d < newD; d++) {
+          if (old[b] && old[b][l] && typeof old[b][l][d] === 'number') {
+            row.push(old[b][l][d]);
+          } else {
+            row.push(nextWeightVal());
+          }
+        }
+        seq.push(row);
+      }
+      next.push(seq);
+    }
+    state.B = newB;
+    state.L = newL;
+    state.D = newD;
+    if (state.activeBatch >= newB) state.activeBatch = 0;
+    state.inputTensor = next;
+    syncTargetTensor();
+  }
+
+  function syncTargetTensor() {
+    const outD = getFinalOutputDim();
+    const old = state.targetTensor || [];
+    const next = [];
+    for (let b = 0; b < state.B; b++) {
+      const seq = [];
+      for (let l = 0; l < state.L; l++) {
+        const row = [];
+        for (let d = 0; d < outD; d++) {
+          if (old[b] && old[b][l] && typeof old[b][l][d] === 'number') {
+            row.push(old[b][l][d]);
+          } else {
+            row.push(d === (l % outD) ? 1.0 : 0.0);
+          }
+        }
+        seq.push(row);
+      }
+      next.push(seq);
+    }
+    state.targetTensor = next;
+  }
+
+  function zeros3D(B, L, D) {
+    return Array.from({ length: B }, () =>
+      Array.from({ length: L }, () => Array(D).fill(0))
+    );
+  }
+
+  function zeros2D(R, C) {
+    return Array.from({ length: R }, () => Array(C).fill(0));
+  }
+
+  function computeForwardAndBackward() {
+    syncTextToInput();
+    syncLayerDimensions();
+    if (headOn()) { if (state.image.enabled) syncClsWeights(); else syncHeadWeights(); }
+    const steps = [];
+    let current = state.inputTensor;
+
+    for (let idx = 0; idx < state.layers.length; idx++) {
+      const layer = state.layers[idx];
+      const B = current.length;
+      const L = current[0].length;
+      const Din = current[0][0].length;
+      const next = [];
+      const traces = [];
+      const cache = {};
+
+      if (layer.type === 'attention') cache.attnWeights = [];
+      if (layer.type === 'layernorm') cache.stats = [];
+      if (layer.type === 'moe') {
+        cache.gateLogits = [];
+        cache.topIndices = [];
+        cache.topWeights = [];
+        cache.allSoftmax = [];
+        cache.expertOuts = [];
+      }
+
+      for (let b = 0; b < B; b++) {
+        const seqOut = [];
+        const seqTrace = [];
+
+        if (layer.type === 'linear') {
+          const Dout = layer.outDim;
+          for (let l = 0; l < L; l++) {
+            const rowOut = [];
+            const rowTrace = [];
+            for (let j = 0; j < Dout; j++) {
+              let sum = 0;
+              const terms = [];
+              for (let k = 0; k < Din; k++) {
+                const xVal = current[b][l][k];
+                const wVal = layer.W[k][j];
+                sum += xVal * wVal;
+                terms.push(`(${fmt(xVal)}×${fmt(wVal)})`);
+              }
+              const bias = layer.b[j];
+              sum += bias;
+              rowOut.push(sum);
+              rowTrace.push(`Z[b=${b},l=${l},d=${j}] = ${terms.join(' + ')} + ${fmt(bias)} = ${fmt(sum)}`);
+            }
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+        } else if (layer.type === 'relu') {
+          for (let l = 0; l < L; l++) {
+            const rowOut = [];
+            const rowTrace = [];
+            for (let d = 0; d < Din; d++) {
+              const xVal = current[b][l][d];
+              const yVal = Math.max(0, xVal);
+              rowOut.push(yVal);
+              rowTrace.push(`ReLU(${fmt(xVal)}) = max(0, ${fmt(xVal)}) = ${fmt(yVal)}`);
+            }
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+        } else if (layer.type === 'gelu') {
+          for (let l = 0; l < L; l++) {
+            const rowOut = [];
+            const rowTrace = [];
+            for (let d = 0; d < Din; d++) {
+              const x = current[b][l][d];
+              const cdf = 0.5 * (1 + Math.tanh(Math.sqrt(2 / Math.PI) * (x + 0.044715 * Math.pow(x, 3))));
+              const y = x * cdf;
+              rowOut.push(y);
+              rowTrace.push(`GELU(${fmt(x)}) ≈ ${fmt(x)} × Φ(${fmt(x)}) = ${fmt(y)}`);
+            }
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+        } else if (layer.type === 'softmax') {
+          for (let l = 0; l < L; l++) {
+            const row = current[b][l];
+            const maxVal = Math.max(...row);
+            const exps = row.map(v => Math.exp(v - maxVal));
+            const sumExp = exps.reduce((a, c) => a + c, 0);
+            const rowOut = exps.map(e => e / sumExp);
+            const rowTrace = rowOut.map((p, d) =>
+              `Softmax[l=${l},d=${d}] = exp(${fmt(row[d])}) / Σexp = ${fmt(p)}`
+            );
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+        } else if (layer.type === 'layernorm') {
+          const eps = 1e-5;
+          const bStats = [];
+          for (let l = 0; l < L; l++) {
+            const row = current[b][l];
+            const mean = row.reduce((a, c) => a + c, 0) / Din;
+            const variance = row.reduce((a, c) => a + Math.pow(c - mean, 2), 0) / Din;
+            const std = Math.sqrt(variance + eps);
+            bStats.push({ mean, std });
+            const rowOut = row.map(v => (v - mean) / std);
+            const rowTrace = rowOut.map((v, d) =>
+              `LayerNorm[l=${l},d=${d}] = (${fmt(row[d])} − μ:${fmt(mean)}) / σ:${fmt(std)} = ${fmt(v)}`
+            );
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+          cache.stats.push(bStats);
+        } else if (layer.type === 'attention') {
+          const scale = Math.sqrt(Din);
+          const attnWeights = [];
+          for (let i = 0; i < L; i++) {
+            const scores = [];
+            for (let j = 0; j < L; j++) {
+              let dot = 0;
+              for (let d = 0; d < Din; d++) {
+                dot += current[b][i][d] * current[b][j][d];
+              }
+              scores.push(dot / scale);
+            }
+            const maxS = Math.max(...scores);
+            const exps = scores.map(s => Math.exp(s - maxS));
+            const sumE = exps.reduce((a, c) => a + c, 0);
+            attnWeights.push(exps.map(e => e / sumE));
+          }
+          cache.attnWeights.push(attnWeights);
+          for (let i = 0; i < L; i++) {
+            const rowOut = [];
+            const rowTrace = [];
+            for (let d = 0; d < Din; d++) {
+              let weightedSum = 0;
+              const parts = [];
+              for (let j = 0; j < L; j++) {
+                const w = attnWeights[i][j];
+                const v = current[b][j][d];
+                weightedSum += w * v;
+                parts.push(`${fmt(w)}·X[${j},${d}]`);
+              }
+              rowOut.push(weightedSum);
+              rowTrace.push(`Attn[l=${i},d=${d}] = ${parts.join(' + ')} = ${fmt(weightedSum)}`);
+            }
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+        } else if (layer.type === 'moe') {
+          const E = layer.numExperts;
+          const K = layer.topK;
+          const Dout = layer.outDim;
+          const bGateLogits = [];
+          const bTopIndices = [];
+          const bTopWeights = [];
+          const bAllSoftmax = [];
+          const bExpertOuts = [];
+
+          for (let l = 0; l < L; l++) {
+            const logits = [];
+            for (let e = 0; e < E; e++) {
+              let s = layer.b_gate[e];
+              for (let k = 0; k < Din; k++) {
+                s += current[b][l][k] * layer.W_gate[k][e];
+              }
+              logits.push(s);
+            }
+            const maxL = Math.max(...logits);
+            const expsAll = logits.map(v => Math.exp(v - maxL));
+            const sumAll = expsAll.reduce((a, c) => a + c, 0);
+            const probsAll = expsAll.map(v => v / sumAll);
+
+            const indexed = logits.map((val, idxE) => ({ val, idxE }))
+              .sort((a, b2) => b2.val - a.val);
+            const topIdx = indexed.slice(0, K).map(item => item.idxE);
+
+            const topLogits = topIdx.map(eIdx => logits[eIdx]);
+            const maxTop = Math.max(...topLogits);
+            const topExps = topLogits.map(v => Math.exp(v - maxTop));
+            const sumTop = topExps.reduce((a, c) => a + c, 0);
+            const topW = topExps.map(v => v / sumTop);
+
+            const tokenExpertOuts = [];
+            for (let e = 0; e < E; e++) {
+              const expOut = [];
+              for (let j = 0; j < Dout; j++) {
+                let val = layer.experts[e].b[j];
+                for (let k = 0; k < Din; k++) {
+                  val += current[b][l][k] * layer.experts[e].W[k][j];
+                }
+                expOut.push(val);
+              }
+              tokenExpertOuts.push(expOut);
+            }
+
+            const rowOut = Array(Dout).fill(0);
+            const rowTrace = [];
+            for (let j = 0; j < Dout; j++) {
+              let comb = 0;
+              const terms = [];
+              for (let m = 0; m < K; m++) {
+                const eIdx = topIdx[m];
+                const w = topW[m];
+                const eVal = tokenExpertOuts[eIdx][j];
+                comb += w * eVal;
+                terms.push(`g_E${eIdx}(${fmt(w)})·E${eIdx}(${fmt(eVal)})`);
+              }
+              rowOut[j] = comb;
+              rowTrace.push(`MoE[l=${l},d=${j}] Top-${K}(${topIdx.map(x => 'E' + x).join(',')}) = ${terms.join(' + ')} = ${fmt(comb)}`);
+            }
+
+            bGateLogits.push(logits);
+            bTopIndices.push(topIdx);
+            bTopWeights.push(topW);
+            bAllSoftmax.push(probsAll);
+            bExpertOuts.push(tokenExpertOuts);
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+
+          cache.gateLogits.push(bGateLogits);
+          cache.topIndices.push(bTopIndices);
+          cache.topWeights.push(bTopWeights);
+          cache.allSoftmax.push(bAllSoftmax);
+          cache.expertOuts.push(bExpertOuts);
+        } else if (layer.type === 'residual') {
+          const alpha = layer.alpha;
+          for (let l = 0; l < L; l++) {
+            const rowOut = [];
+            const rowTrace = [];
+            for (let d = 0; d < Din; d++) {
+              const x = current[b][l][d];
+              const y = x + alpha * x;
+              rowOut.push(y);
+              rowTrace.push(`Residual[l=${l},d=${d}] = ${fmt(x)} + ${fmt(alpha)}×${fmt(x)} = ${fmt(y)}`);
+            }
+            seqOut.push(rowOut);
+            seqTrace.push(rowTrace);
+          }
+        }
+
+        next.push(seqOut);
+        traces.push(seqTrace);
+      }
+
+      steps.push({
+        layer,
+        input: current,
+        shape: [B, L, next[0][0].length],
+        output: next,
+        traces,
+        cache,
+        gradOutput: null,
+        gradInput: null,
+        gradW: null,
+        gradB: null,
+        gradTraces: null
+      });
+      current = next;
+    }
+
+    const yHat = current;
+    const yTrue = state.targetTensor;
+    const B = yHat.length;
+    const L = yHat[0].length;
+    const Dout = yHat[0][0].length;
+    const totalElems = B * L * Dout;
+    const numTokens = B * L;
+
+    let lossVal = 0;
+    const dYhat = zeros3D(B, L, Dout);
+    const lossTraces = zeros3D(B, L, Dout);
+    const eps = 1e-7;
+
+    let headInfo = null;
+    if (headOn() && state.image.enabled) {
+      headInfo = computeCls(yHat);
+      lossVal = headInfo.loss;
+      for (let b = 0; b < B; b++) for (let n = 0; n < L; n++) for (let d = 0; d < Dout; d++) {
+        dYhat[b][n][d] = headInfo.dH3[b][n][d];
+        lossTraces[b][n][d] = `∂L/∂H[b=${b},n=${n},d=${d}] = (1/${L}) · Σ_c (p_c − y_c)/${B} · W_cls[d,c] = ${fmtGrad(headInfo.dH3[b][n][d])}`;
+      }
+    } else if (headOn()) {
+      headInfo = computeHead(yHat[0]);
+      lossVal = headInfo.loss;
+      for (let l = 0; l < L; l++) for (let d = 0; d < Dout; d++) {
+        dYhat[0][l][d] = headInfo.dH[l][d];
+        lossTraces[0][l][d] = `∂L/∂H[l=${l},d=${d}] = Σ_v (p_v − y_v)/n · W_head[d,v] = ${fmtGrad(headInfo.dH[l][d])}`;
+      }
+    }
+
+    for (let b = 0; !headInfo && b < B; b++) {
+      for (let l = 0; l < L; l++) {
+        for (let d = 0; d < Dout; d++) {
+          const pred = yHat[b][l][d];
+          const targ = yTrue[b][l][d];
+          if (state.lossType === 'mse') {
+            const diff = pred - targ;
+            lossVal += (diff * diff) / totalElems;
+            const g = (2 * diff) / totalElems;
+            dYhat[b][l][d] = g;
+            lossTraces[b][l][d] = `∂L/∂Ŷ[b=${b},l=${l},d=${d}] = (2/${totalElems})·(${fmt(pred)} − ${fmt(targ)}) = ${fmtGrad(g)}`;
+          } else if (state.lossType === 'mae') {
+            const diff = pred - targ;
+            lossVal += Math.abs(diff) / totalElems;
+            const sgn = diff > 1e-9 ? 1 : (diff < -1e-9 ? -1 : 0);
+            const g = sgn / totalElems;
+            dYhat[b][l][d] = g;
+            lossTraces[b][l][d] = `∂L/∂Ŷ[b=${b},l=${l},d=${d}] = sign(${fmt(pred)} − ${fmt(targ)}) / ${totalElems} = ${fmtGrad(g)}`;
+          } else if (state.lossType === 'ce') {
+            const p = Math.max(eps, Math.min(1 - eps, pred));
+            lossVal += (-targ * Math.log(p)) / numTokens;
+            const g = (-targ / p) / numTokens;
+            dYhat[b][l][d] = g;
+            lossTraces[b][l][d] = `∂L/∂Ŷ[b=${b},l=${l},d=${d}] = −${fmt(targ)} / (${numTokens}·${fmt(p)}) = ${fmtGrad(g)}`;
+          }
+        }
+      }
+    }
+
+    let auxLossVal = 0;
+    steps.forEach(step => {
+      if (step.layer.type === 'moe' && step.layer.auxWeight > 0) {
+        const E = step.layer.numExperts;
+        const K = step.layer.topK;
+        const f = Array(E).fill(0);
+        const P = Array(E).fill(0);
+        for (let b2 = 0; b2 < B; b2++) {
+          for (let l2 = 0; l2 < L; l2++) {
+            const topIdx = step.cache.topIndices[b2][l2];
+            const probs = step.cache.allSoftmax[b2][l2];
+            topIdx.forEach(eIdx => { f[eIdx] += 1 / (B * L * K); });
+            for (let e = 0; e < E; e++) P[e] += probs[e] / (B * L);
+          }
+        }
+        let balance = 0;
+        for (let e = 0; e < E; e++) balance += f[e] * P[e];
+        auxLossVal += step.layer.auxWeight * E * balance;
+      }
+    });
+    lossVal += auxLossVal;
+
+    let upstreamGrad = dYhat;
+
+    for (let idx = steps.length - 1; idx >= 0; idx--) {
+      const step = steps[idx];
+      const layer = step.layer;
+      const X = step.input;
+      const Y = step.output;
+      const dY = upstreamGrad;
+      const Din = X[0][0].length;
+      const Dcur = Y[0][0].length;
+
+      step.gradOutput = dY;
+      const dX = zeros3D(B, L, Din);
+      const gTraces = zeros3D(B, L, Dcur);
+
+      if (layer.type === 'linear') {
+        const dW = zeros2D(Din, Dcur);
+        const dB = Array(Dcur).fill(0);
+
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            for (let j = 0; j < Dcur; j++) {
+              const gy = dY[b][l][j];
+              dB[j] += gy;
+              gTraces[b][l][j] = `∂L/∂Z[l=${l},d=${j}] = ${fmtGrad(gy)} → adds ${fmtGrad(gy)} to ∂L/∂b[${j}] & X[${l},:]·${fmtGrad(gy)} to ∂L/∂W[:,${j}]`;
+              for (let k = 0; k < Din; k++) {
+                dW[k][j] += X[b][l][k] * gy;
+                dX[b][l][k] += gy * layer.W[k][j];
+              }
+            }
+          }
+        }
+        step.gradW = dW;
+        step.gradB = dB;
+      } else if (layer.type === 'relu') {
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            for (let d = 0; d < Din; d++) {
+              const active = X[b][l][d] > 0 ? 1 : 0;
+              dX[b][l][d] = dY[b][l][d] * active;
+              gTraces[b][l][d] = `∂L/∂X[l=${l},d=${d}] = ∂L/∂Y(${fmtGrad(dY[b][l][d])}) × 𝟙(${fmt(X[b][l][d])}>0 : ${active}) = ${fmtGrad(dX[b][l][d])}`;
+            }
+          }
+        }
+      } else if (layer.type === 'gelu') {
+        const c0 = Math.sqrt(2 / Math.PI);
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            for (let d = 0; d < Din; d++) {
+              const x = X[b][l][d];
+              const inner = c0 * (x + 0.044715 * x * x * x);
+              const th = Math.tanh(inner);
+              const sech2 = 1 - th * th;
+              const dInner = c0 * (1 + 3 * 0.044715 * x * x);
+              const dGelu = 0.5 * (1 + th) + 0.5 * x * sech2 * dInner;
+              dX[b][l][d] = dY[b][l][d] * dGelu;
+              gTraces[b][l][d] = `∂L/∂X[l=${l},d=${d}] = ∂L/∂Y(${fmtGrad(dY[b][l][d])}) × GELU'(${fmt(x)})[${fmtGrad(dGelu)}] = ${fmtGrad(dX[b][l][d])}`;
+            }
+          }
+        }
+      } else if (layer.type === 'softmax') {
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            const yRow = Y[b][l];
+            const dyRow = dY[b][l];
+            let dot = 0;
+            for (let j = 0; j < Din; j++) dot += yRow[j] * dyRow[j];
+            for (let i = 0; i < Din; i++) {
+              dX[b][l][i] = yRow[i] * (dyRow[i] - dot);
+              gTraces[b][l][i] = `∂L/∂X[l=${l},d=${i}] = yᵢ(${fmt(yRow[i])}) · (∂L/∂yᵢ(${fmtGrad(dyRow[i])}) − Σyⱼ∂L/∂yⱼ(${fmtGrad(dot)})) = ${fmtGrad(dX[b][l][i])}`;
+            }
+          }
+        }
+      } else if (layer.type === 'layernorm') {
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            const xRow = X[b][l];
+            const dyRow = dY[b][l];
+            const { mean, std } = step.cache.stats[b][l];
+            const xHat = xRow.map(v => (v - mean) / std);
+            const sumDy = dyRow.reduce((a, c) => a + c, 0);
+            const sumDyXhat = dyRow.reduce((a, c, i) => a + c * xHat[i], 0);
+            for (let i = 0; i < Din; i++) {
+              dX[b][l][i] = (1 / (Din * std)) * (Din * dyRow[i] - sumDy - xHat[i] * sumDyXhat);
+              gTraces[b][l][i] = `∂L/∂X[l=${l},d=${i}] = (1/(D·σ))·(D·∂L/∂yᵢ − Σ∂L/∂y − x̂ᵢ·Σ∂L/∂y·x̂) = ${fmtGrad(dX[b][l][i])}`;
+            }
+          }
+        }
+      } else if (layer.type === 'attention') {
+        const scale = Math.sqrt(Din);
+        for (let b = 0; b < B; b++) {
+          const P = step.cache.attnWeights[b];
+          const dP = zeros2D(L, L);
+          for (let i = 0; i < L; i++) {
+            for (let j = 0; j < L; j++) {
+              let sum = 0;
+              for (let d = 0; d < Din; d++) {
+                sum += dY[b][i][d] * X[b][j][d];
+                dX[b][j][d] += P[i][j] * dY[b][i][d];
+              }
+              dP[i][j] = sum;
+            }
+          }
+          const dS = zeros2D(L, L);
+          for (let i = 0; i < L; i++) {
+            let dot = 0;
+            for (let k = 0; k < L; k++) dot += P[i][k] * dP[i][k];
+            for (let j = 0; j < L; j++) {
+              dS[i][j] = (P[i][j] * (dP[i][j] - dot)) / scale;
+            }
+          }
+          for (let i = 0; i < L; i++) {
+            for (let j = 0; j < L; j++) {
+              const coeff = dS[i][j] + dS[j][i];
+              for (let d = 0; d < Din; d++) {
+                dX[b][i][d] += coeff * X[b][j][d];
+              }
+            }
+          }
+          for (let i = 0; i < L; i++) {
+            for (let d = 0; d < Din; d++) {
+              gTraces[b][i][d] = `∂L/∂X[l=${i},d=${d}] = (Pᵀ·∂L/∂Y + (∂L/∂S + ∂L/∂Sᵀ)·X)[${i},${d}] = ${fmtGrad(dX[b][i][d])}`;
+            }
+          }
+        }
+      } else if (layer.type === 'moe') {
+        const E = layer.numExperts;
+        const K = layer.topK;
+        const dWgate = zeros2D(Din, E);
+        const dBgate = Array(E).fill(0);
+        const dExperts = Array.from({ length: E }, () => ({
+          dW: zeros2D(Din, Dcur),
+          dB: Array(Dcur).fill(0)
+        }));
+
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            const topIdx = step.cache.topIndices[b][l];
+            const topW = step.cache.topWeights[b][l];
+            const tokenExpOuts = step.cache.expertOuts[b][l];
+
+            const dTopW = Array(K).fill(0);
+            for (let m = 0; m < K; m++) {
+              const eIdx = topIdx[m];
+              let dotVal = 0;
+              for (let j = 0; j < Dcur; j++) {
+                const gy = dY[b][l][j];
+                dotVal += gy * tokenExpOuts[eIdx][j];
+                const dExpOutJ = topW[m] * gy;
+                dExperts[eIdx].dB[j] += dExpOutJ;
+                for (let k = 0; k < Din; k++) {
+                  dExperts[eIdx].dW[k][j] += X[b][l][k] * dExpOutJ;
+                  dX[b][l][k] += dExpOutJ * layer.experts[eIdx].W[k][j];
+                }
+              }
+              dTopW[m] = dotVal;
+            }
+
+            let weightedDot = 0;
+            for (let m = 0; m < K; m++) weightedDot += topW[m] * dTopW[m];
+
+            for (let m = 0; m < K; m++) {
+              const eIdx = topIdx[m];
+              const gLogit = topW[m] * (dTopW[m] - weightedDot);
+              dBgate[eIdx] += gLogit;
+              for (let k = 0; k < Din; k++) {
+                dWgate[k][eIdx] += X[b][l][k] * gLogit;
+                dX[b][l][k] += gLogit * layer.W_gate[k][eIdx];
+              }
+            }
+
+            for (let j = 0; j < Dcur; j++) {
+              const routedStr = topIdx.map((eIdx, m) => `E${eIdx}(g=${fmt(topW[m])}, dL/dg=${fmtGrad(dTopW[m])})`).join(', ');
+              gTraces[b][l][j] = `MoE Grad[l=${l},d=${j}] dL/dY=${fmtGrad(dY[b][l][j])} → ${routedStr}`;
+            }
+          }
+        }
+
+        step.gradWgate = dWgate;
+        step.gradBgate = dBgate;
+        step.gradExperts = dExperts;
+      } else if (layer.type === 'residual') {
+        const mult = 1 + layer.alpha;
+        for (let b = 0; b < B; b++) {
+          for (let l = 0; l < L; l++) {
+            for (let d = 0; d < Din; d++) {
+              dX[b][l][d] = dY[b][l][d] * mult;
+              gTraces[b][l][d] = `∂L/∂X[l=${l},d=${d}] = ∂L/∂Y(${fmtGrad(dY[b][l][d])}) × (1 + ${fmt(layer.alpha)}) = ${fmtGrad(dX[b][l][d])}`;
+            }
+          }
+        }
+      }
+
+      step.gradInput = dX;
+      step.gradTraces = gTraces;
+      upstreamGrad = dX;
+    }
+
+    return {
+      steps,
+      gradInputX: upstreamGrad,
+      lossVal,
+      dYhat,
+      lossTraces,
+      head: headInfo
+    };
+  }
+
+  function getDependencyMap(net) {
+    const empty = {
+      active: false,
+      mode: 'fwd',
+      inputCells: new Set(),
+      targetCells: new Set(),
+      lossCells: new Set(),
+      layerOutCells: {},
+      weightCells: {},
+      biasCells: {},
+      involvedLayers: new Set(),
+      involvedInput: false,
+      involvedTarget: false,
+      involvedLoss: false
+    };
+
+    const sel = state.selection;
+    if (!sel) return empty;
+    const steps = net.steps;
+
+    if (sel.mode === 'fwd') {
+      if (sel.target !== 'layer') return empty;
+      const { layerIdx, l, d } = sel;
+      if (layerIdx < 0 || layerIdx >= steps.length) return empty;
+      const stepCheck = steps[layerIdx];
+      if (!stepCheck || !stepCheck.output[state.activeBatch] ||
+          !stepCheck.output[state.activeBatch][l] ||
+          typeof stepCheck.output[state.activeBatch][l][d] !== 'number') {
+        return empty;
+      }
+
+      empty.active = true;
+      empty.mode = 'fwd';
+      let needed = new Set([`${l},${d}`]);
+      empty.layerOutCells[layerIdx] = new Set([`${l},${d}`]);
+      empty.involvedLayers.add(layerIdx);
+
+      for (let idx = layerIdx; idx >= 0; idx--) {
+        const layer = state.layers[idx];
+        const prevShape = idx === 0 ? [state.B, state.L, state.D] : steps[idx - 1].shape;
+        const prevL = prevShape[1];
+        const prevD = prevShape[2];
+        const prevNeeded = new Set();
+
+        if (layer.type === 'linear') {
+          empty.weightCells[idx] = empty.weightCells[idx] || new Set();
+          empty.biasCells[idx] = empty.biasCells[idx] || new Set();
+          needed.forEach(key => {
+            const [curL, curD] = key.split(',').map(Number);
+            empty.biasCells[idx].add(`${curD}`);
+            for (let k = 0; k < prevD; k++) {
+              prevNeeded.add(`${curL},${k}`);
+              empty.weightCells[idx].add(`${k},${curD}`);
+            }
+          });
+        } else if (layer.type === 'moe') {
+          needed.forEach(key => {
+            const [curL] = key.split(',').map(Number);
+            for (let k = 0; k < prevD; k++) prevNeeded.add(`${curL},${k}`);
+          });
+        } else if (layer.type === 'relu' || layer.type === 'gelu' || layer.type === 'residual') {
+          needed.forEach(key => prevNeeded.add(key));
+        } else if (layer.type === 'softmax' || layer.type === 'layernorm') {
+          needed.forEach(key => {
+            const [curL] = key.split(',').map(Number);
+            for (let k = 0; k < prevD; k++) prevNeeded.add(`${curL},${k}`);
+          });
+        } else if (layer.type === 'attention') {
+          for (let j = 0; j < prevL; j++) {
+            for (let k = 0; k < prevD; k++) prevNeeded.add(`${j},${k}`);
+          }
+        }
+
+        if (idx === 0) {
+          empty.inputCells = prevNeeded;
+          empty.involvedInput = true;
+        } else {
+          empty.layerOutCells[idx - 1] = prevNeeded;
+          empty.involvedLayers.add(idx - 1);
+        }
+        needed = prevNeeded;
+      }
+      return empty;
+    }
+
+    empty.active = true;
+    empty.mode = 'bwd';
+
+    let downstream = new Set();
+    let startIdx = 0;
+
+    if (sel.target === 'loss') {
+      empty.involvedLoss = true;
+      empty.involvedTarget = true;
+      empty.lossCells.add(`${sel.l},${sel.d}`);
+      empty.targetCells.add(`${sel.l},${sel.d}`);
+      if (steps.length > 0) {
+        empty.involvedLayers.add(steps.length - 1);
+        empty.layerOutCells[steps.length - 1] = new Set([`${sel.l},${sel.d}`]);
+      } else {
+        empty.involvedInput = true;
+        empty.inputCells.add(`${sel.l},${sel.d}`);
+      }
+      return empty;
+    } else if (sel.target === 'input') {
+      empty.involvedInput = true;
+      empty.inputCells.add(`${sel.l},${sel.d}`);
+      downstream.add(`${sel.l},${sel.d}`);
+      startIdx = 0;
+    } else if (sel.target === 'weight') {
+      const { layerIdx, r, c } = sel;
+      if (layerIdx < 0 || layerIdx >= steps.length) return empty;
+      empty.involvedLayers.add(layerIdx);
+      empty.weightCells[layerIdx] = new Set([`${r},${c}`]);
+      empty.layerOutCells[layerIdx] = new Set();
+      for (let l = 0; l < state.L; l++) {
+        downstream.add(`${l},${c}`);
+        empty.layerOutCells[layerIdx].add(`${l},${c}`);
+      }
+      startIdx = layerIdx + 1;
+    } else if (sel.target === 'bias') {
+      const { layerIdx, c } = sel;
+      if (layerIdx < 0 || layerIdx >= steps.length) return empty;
+      empty.involvedLayers.add(layerIdx);
+      empty.biasCells[layerIdx] = new Set([`${c}`]);
+      empty.layerOutCells[layerIdx] = new Set();
+      for (let l = 0; l < state.L; l++) {
+        downstream.add(`${l},${c}`);
+        empty.layerOutCells[layerIdx].add(`${l},${c}`);
+      }
+      startIdx = layerIdx + 1;
+    } else if (sel.target === 'W_gate' || sel.target === 'b_gate' || sel.target === 'E_W' || sel.target === 'E_b') {
+      const { layerIdx } = sel;
+      if (layerIdx < 0 || layerIdx >= steps.length) return empty;
+      empty.involvedLayers.add(layerIdx);
+      empty.layerOutCells[layerIdx] = new Set();
+      const nextD = steps[layerIdx].shape[2];
+      for (let l = 0; l < state.L; l++) {
+        for (let j = 0; j < nextD; j++) {
+          downstream.add(`${l},${j}`);
+          empty.layerOutCells[layerIdx].add(`${l},${j}`);
+        }
+      }
+      startIdx = layerIdx + 1;
+    } else if (sel.target === 'layer') {
+      const { layerIdx, l, d } = sel;
+      if (layerIdx < 0 || layerIdx >= steps.length) return empty;
+      empty.involvedLayers.add(layerIdx);
+      empty.layerOutCells[layerIdx] = new Set([`${l},${d}`]);
+      downstream.add(`${l},${d}`);
+      startIdx = layerIdx + 1;
+    }
+
+    for (let idx = startIdx; idx < steps.length; idx++) {
+      const layer = state.layers[idx];
+      const nextShape = steps[idx].shape;
+      const nextL = nextShape[1];
+      const nextD = nextShape[2];
+      const nextDown = new Set();
+
+      if (layer.type === 'linear') {
+        empty.weightCells[idx] = empty.weightCells[idx] || new Set();
+        downstream.forEach(key => {
+          const [curL, curD] = key.split(',').map(Number);
+          for (let j = 0; j < nextD; j++) {
+            nextDown.add(`${curL},${j}`);
+            empty.weightCells[idx].add(`${curD},${j}`);
+          }
+        });
+      } else if (layer.type === 'moe') {
+        downstream.forEach(key => {
+          const [curL] = key.split(',').map(Number);
+          for (let j = 0; j < nextD; j++) nextDown.add(`${curL},${j}`);
+        });
+      } else if (layer.type === 'relu' || layer.type === 'gelu' || layer.type === 'residual') {
+        downstream.forEach(key => nextDown.add(key));
+      } else if (layer.type === 'softmax' || layer.type === 'layernorm') {
+        downstream.forEach(key => {
+          const [curL] = key.split(',').map(Number);
+          for (let j = 0; j < nextD; j++) nextDown.add(`${curL},${j}`);
+        });
+      } else if (layer.type === 'attention') {
+        for (let i = 0; i < nextL; i++) {
+          for (let j = 0; j < nextD; j++) nextDown.add(`${i},${j}`);
+        }
+      }
+
+      empty.involvedLayers.add(idx);
+      empty.layerOutCells[idx] = nextDown;
+      downstream = nextDown;
+    }
+
+    empty.involvedLoss = true;
+    empty.involvedTarget = true;
+    empty.lossCells = downstream;
+    empty.targetCells = downstream;
+    return empty;
+  }
+
+  function fmt(num) {
+    if (typeof num !== 'number' || Number.isNaN(num)) return '0.00';
+    if (Math.abs(num) < 1e-9) return '0.00';
+    return Number(num.toFixed(2)).toString();
+  }
+
+  function fmtGrad(num) {
+    if (typeof num !== 'number' || Number.isNaN(num)) return '0.000';
+    if (Math.abs(num) < 1e-9) return '0.000';
+    if (Math.abs(num) < 0.001) return num.toExponential(1);
+    return Number(num.toFixed(3)).toString();
+  }
+
+  function syncTopShapeControls() {
+    document.getElementById('topBatchInput').value = state.B;
+    document.getElementById('topSeqInput').value = state.L;
+    document.getElementById('topDimInput').value = state.D;
+    document.getElementById('lrInput').value = state.lr;
+    document.getElementById('topBatchInput').disabled = frontEndOn();
+    document.getElementById('topSeqInput').disabled = frontEndOn();
+    const hb = document.getElementById('headToggleBtn');
+    const canHead = state.text.enabled || state.image.enabled;
+    hb.disabled = !canHead;
+    hb.textContent = !canHead ? 'Head: needs text/image' : (state.head.enabled ? (state.image.enabled ? 'Head: classify' : 'Head: ON') : 'Head: OFF');
+    hb.classList.toggle('toggle-on', canHead && state.head.enabled);
+    const curMode = state.image.enabled ? 'image' : (state.text.enabled ? 'text' : 'manual');
+    document.querySelectorAll('#inputModeToggle button').forEach(btn =>
+      btn.classList.toggle('active', btn.getAttribute('data-input') === curMode));
+
+    document.querySelectorAll('.view-toggle button').forEach(btn => {
+      const m = btn.getAttribute('data-mode');
+      btn.classList.toggle('active', m === state.viewMode);
+      btn.classList.toggle('grad-mode', m === state.viewMode && m === 'grad');
+    });
+
+    const sliceWrap = document.getElementById('topBatchSliceWrap');
+    const sliceSelect = document.getElementById('topBatchSliceSelect');
+    if (state.B > 1) {
+      sliceWrap.style.display = 'inline-flex';
+      sliceSelect.innerHTML = Array.from({ length: state.B }, (_, i) =>
+        `<option value="${i}" ${i === state.activeBatch ? 'selected' : ''}>b = ${i}</option>`
+      ).join('');
+    } else {
+      sliceWrap.style.display = 'none';
+    }
+  }
+
+  function render() {
+    const stage = document.getElementById('canvasStage');
+    try {
+      syncTextToInput();
+      syncTopShapeControls();
+
+      stage.style.transform = `scale(${state.zoom})`;
+      document.getElementById('zoomLabel').textContent = `${Math.round(state.zoom * 100)}%`;
+
+      const net = computeForwardAndBackward();
+      const forward = net.steps;
+      const deps = getDependencyMap(net);
+      const bIdx = state.activeBatch;
+      const showFwd = state.viewMode === 'forward' || state.viewMode === 'both';
+      const showGrad = state.viewMode === 'grad' || state.viewMode === 'both';
+
+      let html = '';
+      if (state.image.enabled) html += renderImageFrontEnd(net, showFwd, showGrad);
+      else if (state.text.enabled) html += renderTextFrontEnd(net, showFwd, showGrad);
+
+      const inputInvolvedClass = deps.involvedInput
+        ? (deps.mode === 'bwd' ? 'involved-grad-card' : 'involved-card')
+        : '';
+      html += `
+        <div class="node-card input-card ${inputInvolvedClass}">
+          <div class="node-header">
+            <div class="node-title-wrap">
+              <div class="node-title">Input Tensor X</div>
+              <div class="shape-pill">[${state.B} × ${state.L} × ${state.D}]</div>
+            </div>
+          </div>
+          <div class="node-controls">
+            <label class="control-field">
+              <span>Batch (B)</span>
+              <input type="number" min="1" max="8" value="${state.B}" ${frontEndOn() ? 'disabled' : ''} onchange="onDimChange('B', this.value)">
+            </label>
+            <label class="control-field">
+              <span>Seq (L)</span>
+              <input type="number" min="1" max="12" value="${state.L}" ${frontEndOn() ? 'disabled' : ''} onchange="onDimChange('L', this.value)">
+            </label>
+            <label class="control-field">
+              <span>Dim (D)</span>
+              <input type="number" min="1" max="8" value="${state.D}" onchange="onDimChange('D', this.value)">
+            </label>
+            ${state.B > 1 ? `
+            <label class="control-field">
+              <span>Slice</span>
+              <select onchange="onBatchSelect(this.value)">
+                ${Array.from({ length: state.B }, (_, i) => `<option value="${i}" ${i === bIdx ? 'selected' : ''}>b = ${i}</option>`).join('')}
+              </select>
+            </label>` : ''}
+          </div>
+          <div class="node-body">
+            ${showFwd ? `
+              <div>
+                <div class="matrix-section-label">
+                  <span>X[b=${bIdx}] (${state.L} × ${state.D})</span>
+                  <span>${state.image.enabled ? '= patches·W_p + b (read-only)' : (state.text.enabled ? '= E[ids] · edits write to E' : 'Editable')}</span>
+                </div>
+                ${renderEditableMatrix(state.inputTensor[bIdx], 'input', -1, deps.inputCells, false, deps.mode)}
+              </div>
+            ` : ''}
+            ${showGrad ? `
+              <div>
+                <div class="matrix-section-label grad-label">
+                  <span>∂L/∂X[b=${bIdx}] (${state.L} × ${state.D})</span>
+                  <span>Input Grad</span>
+                </div>
+                ${renderGradMatrix(net.gradInputX[bIdx], 'input', -1, deps.inputCells)}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+
+      html += renderDropSlot(0);
+
+      forward.forEach((step, idx) => {
+        const layer = step.layer;
+        const meta = getLayerMeta(layer.type);
+        const [B, L, D] = step.shape;
+        const isCardInvolved = deps.involvedLayers.has(idx);
+        const cardHlClass = isCardInvolved
+          ? (deps.mode === 'bwd' ? 'involved-grad-card' : 'involved-card')
+          : '';
+
+        html += `
+          <div class="node-card ${cardHlClass}">
+            <div class="node-header">
+              <div class="node-title-wrap">
+                <div class="node-title">${meta.title}</div>
+                <div class="shape-pill">[${B} × ${L} × ${D}]</div>
+              </div>
+              <div class="node-actions">
+                ${idx > 0 ? `<button type="button" class="icon-btn" onclick="moveLayer(${idx}, -1)" title="Move Left">◀</button>` : ''}
+                ${idx < forward.length - 1 ? `<button type="button" class="icon-btn" onclick="moveLayer(${idx}, 1)" title="Move Right">▶</button>` : ''}
+                <button type="button" class="icon-btn danger" onclick="removeLayer(${idx})" title="Remove Layer">✕</button>
+              </div>
+            </div>
+
+            ${layer.type === 'linear' ? `
+              <div class="node-controls">
+                <label class="control-field">
+                  <span>Out Dim (D<sub>out</sub>)</span>
+                  <input type="number" min="1" max="8" value="${layer.outDim}" onchange="onLayerOutDimChange(${idx}, this.value)">
+                </label>
+              </div>
+            ` : ''}
+            ${layer.type === 'moe' ? `
+              <div class="node-controls">
+                <label class="control-field">
+                  <span>Experts (E)</span>
+                  <input type="number" min="2" max="6" value="${layer.numExperts}" onchange="onMoeConfigChange(${idx}, 'numExperts', this.value)">
+                </label>
+                <label class="control-field">
+                  <span>Top-K (K)</span>
+                  <input type="number" min="1" max="${layer.numExperts}" value="${layer.topK}" onchange="onMoeConfigChange(${idx}, 'topK', this.value)">
+                </label>
+                <label class="control-field">
+                  <span>Out Dim</span>
+                  <input type="number" min="1" max="8" value="${layer.outDim}" onchange="onMoeConfigChange(${idx}, 'outDim', this.value)">
+                </label>
+                <label class="control-field">
+                  <span>Aux λ</span>
+                  <input type="number" step="0.01" min="0" max="1" value="${layer.auxWeight}" onchange="onMoeConfigChange(${idx}, 'auxWeight', this.value)">
+                </label>
+              </div>
+            ` : ''}
+
+            ${layer.type === 'residual' ? `
+              <div class="node-controls">
+                <label class="control-field">
+                  <span>Scale (α)</span>
+                  <input type="number" step="0.1" min="-5" max="5" value="${layer.alpha}" onchange="onResidualAlphaChange(${idx}, this.value)">
+                </label>
+              </div>
+            ` : ''}
+
+            <div class="node-body">
+              <div>
+                ${showFwd ? `<div class="formula-box">${meta.formula}</div>` : ''}
+                ${showGrad ? `<div class="formula-box grad-formula">${meta.gradFormula}</div>` : ''}
+              </div>
+
+              ${layer.type === 'moe' ? (() => {
+                const tokL = Math.max(0, Math.min(L - 1, layer.inspectToken || 0));
+                const logits = step.cache.gateLogits[bIdx][tokL];
+                const topIdx = step.cache.topIndices[bIdx][tokL];
+                const topW = step.cache.topWeights[bIdx][tokL];
+                const expOuts = step.cache.expertOuts[bIdx][tokL];
+                const weightByExpert = {};
+                topIdx.forEach((eIdx, m) => { weightByExpert[eIdx] = topW[m]; });
+
+                return `
+                  <div class="moe-panel">
+                    <div class="moe-panel-header">
+                      <span>Router &amp; Experts (Top-${layer.topK} of ${layer.numExperts})</span>
+                      <label>
+                        Token l:
+                        <select onchange="onMoeTokenChange(${idx}, this.value)">
+                          ${Array.from({ length: L }, (_, lPos) => `<option value="${lPos}" ${lPos === tokL ? 'selected' : ''}>l = ${lPos}</option>`).join('')}
+                        </select>
+                      </label>
+                    </div>
+
+                    <div class="moe-pill-row">
+                      ${logits.map((lg, eIdx) => {
+                        const isRouted = Object.prototype.hasOwnProperty.call(weightByExpert, eIdx);
+                        const wTxt = isRouted ? `g=${fmt(weightByExpert[eIdx])}` : 'masked';
+                        return `<span class="moe-expert-badge ${isRouted ? 'active-expert' : ''}">E${eIdx}: logit ${fmt(lg)} (${wTxt})</span>`;
+                      }).join('')}
+                    </div>
+
+                    ${showFwd ? `
+                      <div class="dual-grid-row">
+                        <div>
+                          <div class="matrix-section-label"><span>W_gate (${layer.W_gate.length}×${layer.numExperts})</span></div>
+                          ${renderEditableMatrix(layer.W_gate, 'W_gate', idx, null, false, deps.mode)}
+                        </div>
+                        <div>
+                          <div class="matrix-section-label"><span>b_gate (1×${layer.numExperts})</span></div>
+                          ${renderEditableMatrix([layer.b_gate], 'b_gate', idx, null, true, deps.mode)}
+                        </div>
+                      </div>
+                    ` : ''}
+
+                    ${showGrad ? `
+                      <div class="dual-grid-row">
+                        <div>
+                          <div class="matrix-section-label grad-label"><span>∂L/∂W_gate (${layer.W_gate.length}×${layer.numExperts})</span></div>
+                          ${renderGradMatrix(step.gradWgate, 'W_gate', idx, null)}
+                        </div>
+                        <div>
+                          <div class="matrix-section-label grad-label"><span>∂L/∂b_gate (1×${layer.numExperts})</span></div>
+                          ${renderGradMatrix([step.gradBgate], 'b_gate', idx, null, true)}
+                        </div>
+                      </div>
+                    ` : ''}
+
+                    ${Array.from({ length: layer.numExperts }, (_, eIdx) => {
+                      const exp = layer.experts[eIdx];
+                      const isRouted = Object.prototype.hasOwnProperty.call(weightByExpert, eIdx);
+                      const gVal = isRouted ? fmt(weightByExpert[eIdx]) : '0.00';
+                      const dExp = step.gradExperts[eIdx];
+                      return `
+                        <div class="moe-expert-box ${isRouted ? '' : 'inactive-expert'}">
+                          <div class="moe-expert-title">
+                            <span>Expert E${eIdx} (${exp.W.length}×${layer.outDim}) · tok l=${tokL} out: [${expOuts[eIdx].map(v => fmt(v)).join(', ')}]</span>
+                            <span class="moe-weight-tag ${isRouted ? 'routed' : ''}">${isRouted ? `Active g=${gVal}` : `Not in Top-${layer.topK}`}</span>
+                          </div>
+                          <div class="dual-grid-row">
+                            ${showFwd ? `
+                              <div>
+                                <div class="matrix-section-label"><span>W_E${eIdx}</span></div>
+                                ${renderEditableMatrix(exp.W, 'E_W', idx, null, false, deps.mode, false, eIdx)}
+                              </div>
+                              <div>
+                                <div class="matrix-section-label"><span>b_E${eIdx}</span></div>
+                                ${renderEditableMatrix([exp.b], 'E_b', idx, null, true, deps.mode, false, eIdx)}
+                              </div>
+                            ` : ''}
+                            ${showGrad ? `
+                              <div>
+                                <div class="matrix-section-label grad-label"><span>∂L/∂W_E${eIdx}</span></div>
+                                ${renderGradMatrix(dExp.dW, 'E_W', idx, null, false, eIdx)}
+                              </div>
+                              <div>
+                                <div class="matrix-section-label grad-label"><span>∂L/∂b_E${eIdx}</span></div>
+                                ${renderGradMatrix([dExp.dB], 'E_b', idx, null, true, eIdx)}
+                              </div>
+                            ` : ''}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                `;
+              })() : ''}
+
+              ${layer.type === 'linear' ? `
+                <div class="dual-grid-row">
+                  ${showFwd ? `
+                    <div>
+                      <div class="matrix-section-label"><span>Weights W (${layer.W.length}×${layer.outDim})</span></div>
+                      ${renderEditableMatrix(layer.W, 'W', idx, deps.weightCells[idx], false, deps.mode)}
+                    </div>
+                  ` : ''}
+                  ${showGrad ? `
+                    <div>
+                      <div class="matrix-section-label grad-label"><span>∂L/∂W (${layer.W.length}×${layer.outDim})</span></div>
+                      ${renderGradMatrix(step.gradW, 'weight', idx, deps.weightCells[idx])}
+                    </div>
+                  ` : ''}
+                </div>
+
+                <div class="dual-grid-row">
+                  ${showFwd ? `
+                    <div>
+                      <div class="matrix-section-label"><span>Bias b (1×${layer.outDim})</span></div>
+                      ${renderEditableMatrix([layer.b], 'b', idx, deps.biasCells[idx], true, deps.mode)}
+                    </div>
+                  ` : ''}
+                  ${showGrad ? `
+                    <div>
+                      <div class="matrix-section-label grad-label"><span>∂L/∂b (1×${layer.outDim})</span></div>
+                      ${renderGradMatrix([step.gradB], 'bias', idx, deps.biasCells[idx], true)}
+                    </div>
+                  ` : ''}
+                </div>
+              ` : ''}
+
+              <div class="dual-grid-row">
+                ${showFwd ? `
+                  <div>
+                    <div class="matrix-section-label">
+                      <span>Output[b=${bIdx}] (${L}×${D})</span>
+                    </div>
+                    ${renderOutputMatrix(step.output[bIdx], idx, layer.type === 'relu', deps.layerOutCells[idx])}
+                  </div>
+                ` : ''}
+                ${showGrad ? `
+                  <div>
+                    <div class="matrix-section-label grad-label">
+                      <span>∂L/∂Y[b=${bIdx}] (${L}×${D})</span>
+                    </div>
+                    ${renderGradMatrix(step.gradOutput[bIdx], 'layer', idx, deps.layerOutCells[idx])}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+
+        html += renderDropSlot(idx + 1);
+      });
+
+      const outD = getFinalOutputDim();
+      const targetInvolvedClass = deps.involvedTarget ? 'involved-grad-card' : '';
+      if (headOn()) html += renderHeadCards(net, showFwd, showGrad);
+      html += headOn() ? (net.head.kind === 'cls' ? renderClsTargetCard(net) : renderHeadTargetCard(net)) : `
+        <div class="node-card target-card ${targetInvolvedClass}">
+          <div class="node-header">
+            <div class="node-title-wrap">
+              <div class="node-title">Ground Truth Y<sub>true</sub></div>
+              <div class="shape-pill green">[${state.B} × ${state.L} × ${outD}]</div>
+            </div>
+          </div>
+          <div class="node-controls">
+            <button type="button" onclick="fillTargetPreset('onehot')">One-Hot</button>
+            <button type="button" onclick="fillTargetPreset('zeros')">Zeros</button>
+            <button type="button" onclick="fillTargetPreset('copy_input')">Copy X</button>
+          </div>
+          <div class="node-body">
+            <div class="matrix-section-label">
+              <span>Target Y<sub>true</sub>[b=${bIdx}] (${state.L} × ${outD})</span>
+              <span>Editable</span>
+            </div>
+            ${renderEditableMatrix(state.targetTensor[bIdx], 'target', -1, deps.targetCells, false, 'bwd', true)}
+          </div>
+        </div>
+      `;
+
+      html += renderDropSlot(state.layers.length);
+
+      const lossDeltaStr = state.prevLoss !== null
+        ? ` (prev: ${state.prevLoss.toFixed(4)}, Δ: ${(net.lossVal - state.prevLoss).toFixed(4)})`
+        : '';
+      const lossFormula = headOn() ? (net.head.kind === 'cls' ? 'L = −(1/B) · Σ<sub>b</sub> log p[b, y<sub>b</sub>]  (softmax cross-entropy over classes)' : 'L = −(1/n) · Σₗ log p[l, targetₗ]  (softmax cross-entropy)') : state.lossType === 'mse'
+        ? 'L = (1/N) · Σ (Ŷ − Y<sub>true</sub>)²'
+        : (state.lossType === 'mae'
+          ? 'L = (1/N) · Σ |Ŷ − Y<sub>true</sub>|'
+          : 'L = −(1/BL) · Σ Y<sub>true</sub> · log(Ŷ)');
+      const lossGradFormula = headOn() ? (net.head.kind === 'cls' ? '∂L/∂z = (p − y) / B &nbsp;→&nbsp; ∂L/∂h = ∂L/∂z · W<sub>cls</sub>ᵀ &nbsp;→&nbsp; ∂L/∂H[n] = ∂L/∂h / N' : '∂L/∂z = (p − y<sub>true</sub>) / n &nbsp;→&nbsp; ∂L/∂H = ∂L/∂z · W<sub>head</sub>ᵀ') : state.lossType === 'mse'
+        ? '∂L/∂Ŷ = (2/N) · (Ŷ − Y<sub>true</sub>)'
+        : (state.lossType === 'mae'
+          ? '∂L/∂Ŷ = sign(Ŷ − Y<sub>true</sub>) / N'
+          : '∂L/∂Ŷ = −Y<sub>true</sub> / (BL · Ŷ)');
+
+      html += `
+        <div class="node-card loss-card ${deps.involvedLoss ? 'involved-grad-card' : ''}">
+          <div class="node-header">
+            <div class="node-title-wrap">
+              <div class="node-title">Loss &amp; Backprop Root</div>
+              <div class="shape-pill rose">Scalar L · Step #${state.stepCount}</div>
+            </div>
+          </div>
+          <div class="node-controls">
+            ${headOn() ? `<label class="control-field"><span>Loss Function</span><div class="formula-box" style="padding:4px 8px;">Cross-Entropy (softmax over ${state.image.enabled ? 'classes' : 'vocab'})</div></label>` : ''}
+            <label class="control-field" style="${headOn() ? 'display:none;' : ''}">
+              <span>Loss Function</span>
+              <select onchange="onLossTypeChange(this.value)">
+                <option value="mse" ${state.lossType === 'mse' ? 'selected' : ''}>MSE (L2)</option>
+                <option value="mae" ${state.lossType === 'mae' ? 'selected' : ''}>MAE (L1)</option>
+                <option value="ce" ${state.lossType === 'ce' ? 'selected' : ''}>Cross-Entropy</option>
+              </select>
+            </label>
+            <button type="button" class="btn-primary-rose" onclick="stepSGD(1)">Step SGD</button>
+          </div>
+          <div class="node-body">
+            <div class="loss-readout">
+              <div>
+                <div class="loss-readout-label">Total Loss (L)</div>
+                <div style="font-size:11px; color:#9f1239; margin-top:2px;">SGD Step #${state.stepCount}</div>
+              </div>
+              <div class="loss-readout-val">${net.lossVal.toFixed(4)}</div>
+            </div>
+
+            ${lossDeltaStr ? `<div class="loss-history">Last update${lossDeltaStr}</div>` : ''}
+
+            <div>
+              <div class="formula-box">${lossFormula}</div>
+              <div class="formula-box grad-formula">${lossGradFormula}</div>
+            </div>
+
+            <div>
+              <div class="matrix-section-label grad-label">
+                <span>${headOn() ? 'Gradient into hidden ∂L/∂H' : 'Loss Gradient ∂L/∂Ŷ'}[b=${bIdx}] (${state.L} × ${outD})</span>
+                <span>Click to trace</span>
+              </div>
+              ${renderGradMatrix(net.dYhat[bIdx], 'loss', -1, deps.lossCells)}
+            </div>
+          </div>
+        </div>
+      `;
+
+      stage.innerHTML = html;
+      bindDropSlots();
+      updateInspector(net, deps);
+    } catch (err) {
+      stage.innerHTML = `<div style="padding:20px;color:#be123c;background:#fff1f2;border:1px solid #fda4af;border-radius:8px;">Render error: ${err.message}</div>`;
+    }
+  }
+
+
+  // ================= Text front-end: sentence -> dictionary -> embedding =================
+  let _freshState = 2463534242;
+  function freshRand() { // xorshift32, uniform in [-1, 1)
+    _freshState ^= _freshState << 13; _freshState ^= _freshState >>> 17; _freshState ^= _freshState << 5;
+    return ((_freshState >>> 0) / 4294967296) * 2 - 1;
+  }
+  function freshEmbVal() { return Number((freshRand() * 1.0).toFixed(2)); }
+  function imgInitVal(K) { return Number((freshRand() * Math.sqrt(3 / Math.max(1, K))).toFixed(3)); }
+
+  function esc(v) {
+    return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function tokenize(str) {
+    return (String(str).toLowerCase().match(/[\p{L}\p{N}'’-]+/gu) || []).slice(0, 12);
+  }
+
+  function textIds() {
+    const T = state.text;
+    const map = new Map(T.vocab.map((w, i) => [w, i]));
+    const tokens = tokenize(T.sentence);
+    const ids = tokens.map(w => (map.has(w) ? map.get(w) : 0));
+    return { tokens, ids };
+  }
+
+  function addVocabWord(w) {
+    const T = state.text;
+    if (!w || T.vocab.includes(w)) return false;
+    T.vocab.push(w);
+    T.emb.push(Array.from({ length: state.D }, () => freshEmbVal()));
+    return true;
+  }
+
+  function syncTextToInput() {
+    if (state.image.enabled) { syncImageToInput(); return; }
+    const T = state.text;
+    if (!T.enabled) return;
+    T.emb = T.emb.map(row => {
+      const r = row.slice(0, state.D);
+      while (r.length < state.D) r.push(freshEmbVal());
+      return r;
+    });
+    const { ids } = textIds();
+    const useIds = ids.length ? ids : [0];
+    state.B = 1;
+    state.activeBatch = 0;
+    state.L = useIds.length;
+    state.inputTensor = [useIds.map(id => T.emb[id].slice())];
+    syncTargetTensor();
+  }
+
+  function computeEmbGrad(net) {
+    const T = state.text;
+    const g = zeros2D(T.vocab.length, state.D);
+    const { ids } = textIds();
+    const useIds = ids.length ? ids : [0];
+    useIds.forEach((id, l) => {
+      for (let d = 0; d < state.D; d++) g[id][d] += net.gradInputX[0][l][d];
+    });
+    return g;
+  }
+
+  function resetTraining() {
+    state.selection = null;
+    state.stepCount = 0;
+    state.prevLoss = null;
+  }
+
+  function onSentenceChange(val) {
+    state.text.sentence = val;
+    state.head.override = {};
+    if (state.text.autoAdd) tokenize(val).forEach(addVocabWord);
+    resetTraining();
+    render();
+  }
+  function onAutoAddChange(checked) {
+    state.text.autoAdd = !!checked;
+    if (checked) tokenize(state.text.sentence).forEach(addVocabWord);
+    render();
+  }
+  function onAddWord() {
+    const inp = document.getElementById('newWordInput');
+    const w = tokenize(inp.value)[0];
+    if (w) addVocabWord(w);
+    render();
+  }
+  function onRemoveWord(i) {
+    const T = state.text;
+    if (i <= 0 || i >= T.vocab.length) return;
+    headKeepCols(T.vocab.map((_, j) => j !== i));
+    T.vocab.splice(i, 1);
+    T.emb.splice(i, 1);
+    state.head.override = {};
+    resetTraining();
+    render();
+  }
+  function onPruneVocab() {
+    const T = state.text;
+    const used = new Set(tokenize(T.sentence));
+    const keep = T.vocab.map((w, i) => i === 0 || used.has(w));
+    headKeepCols(keep);
+    T.vocab = T.vocab.filter((_, i) => keep[i]);
+    T.emb = T.emb.filter((_, i) => keep[i]);
+    state.head.override = {};
+    resetTraining();
+    render();
+  }
+  function onEmbEdit(i, d, raw) {
+    const v = parseFloat(raw);
+    state.text.emb[i][d] = Number.isFinite(v) ? v : 0;
+    render();
+  }
+  function setInputMode(mode) {
+    state.text.enabled = (mode === 'text');
+    state.image.enabled = (mode === 'image');
+    resetTraining();
+    render();
+  }
+
+  function applyTextPreset(sentence, tensor) {
+    const D = tensor[0][0].length;
+    const vocab = ['<unk>'];
+    const emb = [Array(D).fill(0)];
+    tokenize(sentence).forEach((w, l) => {
+      if (!vocab.includes(w)) { vocab.push(w); emb.push(tensor[0][l].slice()); }
+    });
+    state.text = { enabled: true, sentence, vocab, emb, autoAdd: true };
+    state.image.enabled = false;
+    state.head.W = null; state.head.b = null; state.head.override = {};
+  }
+
+  function renderTextFrontEnd(net, showFwd, showGrad) {
+    const T = state.text;
+    const { tokens, ids } = textIds();
+    const empty = ids.length === 0;
+    const useToks = empty ? ['<unk>'] : tokens;
+    const useIds = empty ? [0] : ids;
+    const V = T.vocab.length;
+    const D = state.D;
+    const uses = new Map();
+    useIds.forEach(id => uses.set(id, (uses.get(id) || 0) + 1));
+    const embGrad = computeEmbGrad(net);
+    const link = label => `<div class="flow-link" title="${label}"><span>→</span></div>`;
+
+    const sentenceCard = `
+      <div class="node-card text-card">
+        <div class="node-header">
+          <div class="node-title-wrap">
+            <div class="node-title">Sentence Input</div>
+            <div class="shape-pill teal">[1 × ${useIds.length}] words</div>
+          </div>
+        </div>
+        <div class="node-body">
+          <div>
+            <div class="matrix-section-label"><span>Type a sentence (max 12 words)</span><span>Enter ↵</span></div>
+            <input class="text-field" type="text" value="${esc(T.sentence)}" placeholder="e.g. the cat sat on the mat"
+                   onchange="onSentenceChange(this.value)">
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>Tokens (split into words)</span><span>L = ${useIds.length}</span></div>
+            <div class="token-chips">
+              ${useToks.map((w, l) => `<div class="token-chip">${esc(w)}<small>pos ${l}</small></div>`).join('')}
+            </div>
+            ${empty ? '<div class="palette-hint" style="margin-top:6px;">Empty sentence → one &lt;unk&gt; token.</div>' : ''}
+          </div>
+          <label class="control-field" style="gap:6px;">
+            <input type="checkbox" style="width:auto;" ${T.autoAdd ? 'checked' : ''} onchange="onAutoAddChange(this.checked)">
+            <span>Auto-add new words to dictionary</span>
+          </label>
+        </div>
+      </div>`;
+
+    const vocabRows = T.vocab.map((w, i) => `
+      <tr class="${uses.has(i) ? 'used' : ''}">
+        <td>${i}</td><td>${esc(w)}</td><td>${uses.get(i) || ''}</td>
+        <td>${i > 0 ? `<button type="button" class="mini-x" title="Remove word" onclick="onRemoveWord(${i})">✕</button>` : ''}</td>
+      </tr>`).join('');
+
+    const dictCard = `
+      <div class="node-card text-card">
+        <div class="node-header">
+          <div class="node-title-wrap">
+            <div class="node-title">Dictionary</div>
+            <div class="shape-pill teal">V = ${V} words</div>
+          </div>
+        </div>
+        <div class="node-body">
+          <div>
+            <div class="matrix-section-label"><span>Sentence → word ids</span><span>lookup</span></div>
+            <div class="token-chips">
+              ${useToks.map((w, l) => `<div class="token-chip">${esc(w)} → ${useIds[l]}<small>${useIds[l] === 0 ? '&lt;unk&gt;' : 'id ' + useIds[l]}</small></div>`).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>Vocabulary (word ↔ id)</span><span>highlighted = in sentence</span></div>
+            <div class="vocab-scroll">
+              <table class="vocab-table">
+                <thead><tr><th>id</th><th>word</th><th>uses</th><th></th></tr></thead>
+                <tbody>${vocabRows}</tbody>
+              </table>
+            </div>
+          </div>
+          <div class="add-word-row">
+            <input id="newWordInput" class="text-field" type="text" placeholder="add a word…" onkeydown="if(event.key==='Enter'){onAddWord();}">
+            <button type="button" onclick="onAddWord()">+ Add</button>
+            <button type="button" onclick="onPruneVocab()" title="Drop words not used in the sentence">Prune</button>
+          </div>
+        </div>
+      </div>`;
+
+    const embRows = T.emb.map((row, i) => {
+      const used = uses.has(i);
+      return `<tr><td class="row-label">${i} · ${esc(T.vocab[i])}</td>${row.map((v, d) => `
+        <td><input class="cell-input ${used ? 'involved-cell' : ''}" type="number" step="0.1" value="${v}" onchange="onEmbEdit(${i}, ${d}, this.value)"></td>`).join('')}</tr>`;
+    }).join('');
+    const gradRows = embGrad.map((row, i) => {
+      const used = uses.has(i);
+      return `<tr><td class="row-label">${i} · ${esc(T.vocab[i])}</td>${row.map(v => `
+        <td><div class="cell-grad ${used ? 'involved-grad-cell' : ''}">${fmtGrad(v)}</div></td>`).join('')}</tr>`;
+    }).join('');
+
+    const embCard = `
+      <div class="node-card text-card">
+        <div class="node-header">
+          <div class="node-title-wrap">
+            <div class="node-title">Embedding E</div>
+            <div class="shape-pill teal">[${V} × ${D}]</div>
+          </div>
+        </div>
+        <div class="node-controls">
+          <label class="control-field">
+            <span>Embed Dim (D)</span>
+            <input type="number" min="1" max="8" value="${D}" onchange="onDimChange('D', this.value)">
+          </label>
+        </div>
+        <div class="node-body">
+          <div class="formula-box">X[l] = E[ id(wₗ) ] &nbsp;(word id → token vector)</div>
+          ${showFwd ? `
+          <div>
+            <div class="matrix-section-label"><span>E (V × D) · row = token vector</span><span>Editable</span></div>
+            <div class="emb-scroll"><div class="matrix-wrapper"><div class="bracket-left"></div>
+              <table class="matrix-table"><tbody>${embRows}</tbody></table>
+            <div class="bracket-right"></div></div></div>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>Lookup: id → token vector</span><span>${useIds.length} tokens</span></div>
+            ${useToks.map((w, l) => `<div class="lookup-row">X[${l}] = E[${useIds[l]}] · ${esc(w)} → [${T.emb[useIds[l]].map(fmt).join(', ')}]</div>`).join('')}
+          </div>` : ''}
+          ${showGrad ? `
+          <div>
+            <div class="formula-box grad-formula">∂L/∂E[i] = Σ<sub>l : id<sub>l</sub>=i</sub> ∂L/∂X[l]</div>
+            <div class="matrix-section-label grad-label"><span>∂L/∂E (V × D)</span><span>Embedding Grad</span></div>
+            <div class="emb-scroll"><div class="matrix-wrapper grad-bracket"><div class="bracket-left"></div>
+              <table class="matrix-table"><tbody>${gradRows}</tbody></table>
+            <div class="bracket-right"></div></div></div>
+          </div>` : ''}
+        </div>
+      </div>`;
+
+    return sentenceCard + link('tokenize') + dictCard + link('word ids') + embCard + link('token vectors');
+  }
+
+
+  // ================= Image front-end: images (dataset) -> patches -> patch embedding =================
+  const IMG_SIZES = [4, 6, 8, 12];
+  const MAX_IMAGES = 8;
+
+  function imgChannels() { return state.image.color === 'rgb' ? 3 : 1; }
+  function imgK() { return state.image.P * state.image.P * imgChannels(); }
+  function imgGridN() { return state.image.S / state.image.P; }
+  function curItem() { const I = state.image; return I.items[Math.min(state.activeBatch, I.items.length - 1)]; }
+  function shortName(sv, n = 12) { sv = String(sv); return sv.length > n ? sv.slice(0, n - 1) + '…' : sv; }
+  function validPatchSizes(S) {
+    const out = [];
+    for (let p = 1; p <= S; p++) if (S % p === 0 && (S / p) * (S / p) <= 36) out.push(p);
+    return out;
+  }
+  function lum(px) { return 0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2]; }
+  function hexToRgb01(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+  }
+  function pxCss(px) {
+    if (state.image.color === 'gray') { const g = Math.round(lum(px) * 255); return `rgb(${g},${g},${g})`; }
+    return `rgb(${Math.round(px[0] * 255)},${Math.round(px[1] * 255)},${Math.round(px[2] * 255)})`;
+  }
+
+  function rasterizeSource(item, src) {
+    const S = state.image.S;
+    const w = src.width || src.naturalWidth, h = src.height || src.naturalHeight;
+    const side = Math.min(w, h);
+    const sx = (w - side) / 2, sy = (h - side) / 2; // center-crop to a square
+    const size = Math.max(S, Math.min(side, S * 8));
+    const c1 = document.createElement('canvas'); c1.width = c1.height = size;
+    const x1 = c1.getContext('2d', { willReadFrequently: true });
+    x1.imageSmoothingEnabled = true; x1.imageSmoothingQuality = 'high';
+    x1.drawImage(src, sx, sy, side, side, 0, 0, size, size);
+    const c2 = document.createElement('canvas'); c2.width = c2.height = S;
+    const x2 = c2.getContext('2d', { willReadFrequently: true });
+    x2.imageSmoothingEnabled = true; x2.imageSmoothingQuality = 'high';
+    x2.drawImage(c1, 0, 0, size, size, 0, 0, S, S);
+    const data = x2.getImageData(0, 0, S, S).data;
+    const pix = [];
+    for (let y = 0; y < S; y++) {
+      const row = [];
+      for (let x = 0; x < S; x++) {
+        const i = (y * S + x) * 4;
+        const a = data[i + 3] / 255;
+        row.push([0, 1, 2].map(k => Number(((data[i + k] / 255) * a).toFixed(3)))); // transparent -> black
+      }
+      pix.push(row);
+    }
+    item.pixels = pix;
+  }
+
+  function makeSample(kind) {
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    const g = c.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, 96, 96);
+    if (kind === 'Smiley') {
+      g.fillStyle = '#facc15'; g.beginPath(); g.arc(48, 48, 40, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1e293b';
+      g.beginPath(); g.arc(34, 38, 6, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(62, 38, 6, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#1e293b'; g.lineWidth = 6; g.lineCap = 'round';
+      g.beginPath(); g.arc(48, 52, 22, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    } else if (kind === 'Gradient') {
+      const gr = g.createLinearGradient(0, 0, 96, 96);
+      gr.addColorStop(0, '#000'); gr.addColorStop(0.5, '#ef4444'); gr.addColorStop(1, '#3b82f6');
+      g.fillStyle = gr; g.fillRect(0, 0, 96, 96);
+    } else if (kind === 'Cross') {
+      g.strokeStyle = '#22c55e'; g.lineWidth = 16; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(18, 18); g.lineTo(78, 78); g.moveTo(78, 18); g.lineTo(18, 78); g.stroke();
+    }
+    return c;
+  }
+
+  function newItemFromSample(kind, label) {
+    const it = { pixels: null, srcImg: makeSample(kind), name: kind, label };
+    rasterizeSource(it, it.srcImg);
+    return it;
+  }
+
+  function loadSample(kind) {
+    const I = state.image, it = curItem();
+    it.name = kind;
+    it.srcImg = makeSample(kind);
+    rasterizeSource(it, it.srcImg);
+    const ci = I.classes.findIndex(cn => cn.toLowerCase() === kind.toLowerCase());
+    if (ci >= 0) it.label = ci;
+    resetTraining();
+    render();
+  }
+
+  function onImageFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const it = curItem();
+      it.name = file.name;
+      it.srcImg = img;
+      rasterizeSource(it, img);
+      resetTraining();
+      render();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); alert('Could not read that image file.'); };
+    img.src = url;
+    input.value = '';
+  }
+
+  function resampleNearest(oldPix, newS) {
+    const oldS = oldPix.length;
+    return Array.from({ length: newS }, (_, y) => Array.from({ length: newS }, (_, x) =>
+      oldPix[Math.min(oldS - 1, Math.floor((y + 0.5) * oldS / newS))][Math.min(oldS - 1, Math.floor((x + 0.5) * oldS / newS))].slice()));
+  }
+
+  function onImageSize(val) {
+    const I = state.image;
+    const S = parseInt(val, 10);
+    if (!IMG_SIZES.includes(S)) return;
+    I.S = S;
+    if (!validPatchSizes(S).includes(I.P)) I.P = validPatchSizes(S).filter(p => p <= S / 2).pop() || validPatchSizes(S)[0];
+    I.items.forEach(it => { if (it.srcImg) rasterizeSource(it, it.srcImg); else it.pixels = resampleNearest(it.pixels, S); });
+    resetTraining();
+    render();
+  }
+  function onImagePatch(val) { state.image.P = parseInt(val, 10); resetTraining(); render(); }
+  function onImageColor(val) { state.image.color = val; resetTraining(); render(); }
+  function onImageBrush(val) { state.image.brush = val; }
+
+  function paintPixel(y, x) {
+    const I = state.image, it = curItem();
+    it.pixels[y][x] = hexToRgb01(I.brush).map(v => Number(v.toFixed(3)));
+    it.srcImg = null; // pixels were edited by hand
+    if (!/hand-edited/i.test(it.name)) it.name = 'Edited ' + shortName(it.name, 8);
+    resetTraining();
+    render();
+  }
+  function clearImage() {
+    const I = state.image, it = curItem();
+    it.pixels = Array.from({ length: I.S }, () => Array.from({ length: I.S }, () => [0, 0, 0]));
+    it.srcImg = null; it.name = 'Blank';
+    resetTraining();
+    render();
+  }
+
+  // ----- dataset management -----
+  function selectImageItem(i) { state.activeBatch = i; render(); }
+  function addImageItem() {
+    const I = state.image;
+    if (I.items.length >= MAX_IMAGES) return;
+    const c = curItem();
+    I.items.push({ pixels: c.pixels.map(r => r.map(px => px.slice())), srcImg: c.srcImg, name: shortName(c.name, 8) + ' copy', label: c.label });
+    state.activeBatch = I.items.length - 1;
+    resetTraining();
+    render();
+  }
+  function removeImageItem(i) {
+    const I = state.image;
+    if (I.items.length <= 1) return;
+    I.items.splice(i, 1);
+    if (state.activeBatch >= I.items.length) state.activeBatch = I.items.length - 1;
+    resetTraining();
+    render();
+  }
+  function onItemLabel(i, val) { state.image.items[i].label = parseInt(val, 10) || 0; resetTraining(); render(); }
+  function onClassName(i, val) { state.image.classes[i] = val.trim() || ('class ' + i); render(); }
+  function onAddClass() {
+    const I = state.image;
+    if (I.classes.length >= 8) return;
+    I.classes.push('class ' + I.classes.length);
+    resetTraining();
+    render();
+  }
+  function onRemoveClass(i) {
+    const I = state.image;
+    if (I.classes.length <= 2) return;
+    I.classes.splice(i, 1);
+    if (state.head.cW) { state.head.cW = state.head.cW.map(row => row.filter((_, c) => c !== i)); state.head.cb = state.head.cb.filter((_, c) => c !== i); }
+    I.items.forEach(it => { if (it.label === i) it.label = 0; else if (it.label > i) it.label -= 1; });
+    resetTraining();
+    render();
+  }
+
+  function imagePatchMatrix(item) {
+    const I = state.image, P = I.P, n = I.S / P;
+    const it = item || curItem();
+    const C = imgChannels();
+    const out = [];
+    for (let py = 0; py < n; py++) for (let px = 0; px < n; px++) {
+      const v = [];
+      for (let dy = 0; dy < P; dy++) for (let dx = 0; dx < P; dx++) {
+        const p = it.pixels[py * P + dy][px * P + dx];
+        if (C === 1) v.push(Number(lum(p).toFixed(3)));
+        else v.push(p[0], p[1], p[2]);
+      }
+      out.push(v);
+    }
+    return out;
+  }
+
+  function initImageDefaults() {
+    const I = state.image;
+    I.classes = ['smiley', 'gradient', 'cross'];
+    I.items = ['Smiley', 'Gradient', 'Cross'].map((k, i) => newItemFromSample(k, i));
+    syncImageWeights();
+  }
+
+  function syncImageWeights() {
+    const I = state.image, K = imgK(), D = state.D;
+    const oldW = I.W || [];
+    I.W = Array.from({ length: K }, (_, k) => Array.from({ length: D }, (_, d) =>
+      (oldW[k] && typeof oldW[k][d] === 'number') ? oldW[k][d] : imgInitVal(K)));
+    const oldB = I.b || [];
+    I.b = Array.from({ length: D }, (_, d) => (typeof oldB[d] === 'number' ? oldB[d] : 0));
+  }
+
+  function syncImageToInput() {
+    const I = state.image;
+    if (!I.items || !I.items.length) initImageDefaults();
+    if (!validPatchSizes(I.S).includes(I.P)) I.P = validPatchSizes(I.S)[0];
+    syncImageWeights();
+    const Xs = I.items.map(it => imagePatchMatrix(it).map(p => I.b.map((bd, d) => {
+      let sum = bd;
+      for (let k = 0; k < p.length; k++) sum += p[k] * I.W[k][d];
+      return sum;
+    })));
+    state.B = Xs.length;
+    if (state.activeBatch >= state.B) state.activeBatch = 0;
+    state.L = Xs[0].length;
+    state.inputTensor = Xs;
+    syncTargetTensor();
+  }
+
+  function computeImageGrad(net) {
+    const I = state.image, D = state.D, K = I.W.length;
+    const gradW = zeros2D(K, D), gradB = Array(D).fill(0);
+    I.items.forEach((it, b) => {
+      imagePatchMatrix(it).forEach((p, n) => {
+        for (let d = 0; d < D; d++) {
+          const g = net.gradInputX[b][n][d];
+          gradB[d] += g;
+          for (let k = 0; k < K; k++) gradW[k][d] += p[k] * g;
+        }
+      });
+    });
+    return { gradW, gradB };
+  }
+
+  function onImgWEdit(k, d, raw) { const v = parseFloat(raw); state.image.W[k][d] = Number.isFinite(v) ? v : 0; render(); }
+  function onImgBEdit(d, raw) { const v = parseFloat(raw); state.image.b[d] = Number.isFinite(v) ? v : 0; render(); }
+
+  function pixelGridHtml(pix, S, P, clickable, cssClass) {
+    let cells = '';
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const edges = (P && (x + 1) % P === 0 && x < S - 1 ? ' edge-r' : '') + (P && (y + 1) % P === 0 && y < S - 1 ? ' edge-b' : '');
+      cells += `<div class="${edges.trim()}" style="background:${pxCss(pix[y][x])}" ${clickable ? `onpointerdown="paintPixel(${y},${x})"` : ''}></div>`;
+    }
+    return `<div class="${cssClass}" style="grid-template-columns:repeat(${S},1fr);">${cells}</div>`;
+  }
+
+  function renderImageFrontEnd(net, showFwd, showGrad) {
+    const I = state.image, it = curItem(), ai = Math.min(state.activeBatch, I.items.length - 1);
+    const S = I.S, P = I.P, n = imgGridN(), N = n * n, C = imgChannels(), K = imgK(), D = state.D;
+    const patches = imagePatchMatrix(it);
+    const g = computeImageGrad(net);
+    const link = label => `<div class="flow-link" title="${label}"><span>→</span></div>`;
+
+    const strip = I.items.map((x, i) => `
+      <div class="ds-item ${i === ai ? 'active' : ''}" onclick="selectImageItem(${i})" title="${esc(x.name)} → ${esc(I.classes[x.label])}">
+        ${pixelGridHtml(x.pixels, S, 0, false, 'px-mini')}
+        <small>#${i} · ${esc(I.classes[x.label])}</small>
+        ${I.items.length > 1 ? `<button type="button" class="ds-x" title="Remove image" onclick="event.stopPropagation(); removeImageItem(${i})">✕</button>` : ''}
+      </div>`).join('');
+
+    const imageCard = `
+      <div class="node-card text-card">
+        <div class="node-header">
+          <div class="node-title-wrap">
+            <div class="node-title">Image Input</div>
+            <div class="shape-pill teal">B = ${I.items.length} · [${S} × ${S} × ${C}]</div>
+          </div>
+        </div>
+        <div class="node-controls">
+          <label class="control-field"><span>Size</span>
+            <select onchange="onImageSize(this.value)">${IMG_SIZES.map(v => `<option value="${v}" ${v === S ? 'selected' : ''}>${v}×${v}</option>`).join('')}</select>
+          </label>
+          <label class="control-field"><span>Patch</span>
+            <select onchange="onImagePatch(this.value)">${validPatchSizes(S).map(v => `<option value="${v}" ${v === P ? 'selected' : ''}>${v}×${v}</option>`).join('')}</select>
+          </label>
+          <label class="control-field"><span>Color</span>
+            <select onchange="onImageColor(this.value)">
+              <option value="gray" ${I.color === 'gray' ? 'selected' : ''}>Gray (1 ch)</option>
+              <option value="rgb" ${I.color === 'rgb' ? 'selected' : ''}>RGB (3 ch)</option>
+            </select>
+          </label>
+        </div>
+        <div class="node-body">
+          <div>
+            <div class="matrix-section-label"><span>Labelled images (batch)</span><span>click to select</span></div>
+            <div class="ds-strip">${strip}
+              <button type="button" onclick="addImageItem()" ${I.items.length >= MAX_IMAGES ? 'disabled' : ''} title="Add a copy of the selected image to the dataset">+ Add</button>
+            </div>
+          </div>
+          <div class="img-btn-row">
+            <label class="file-btn">⬆ Upload into #${ai}<input type="file" accept="image/*" style="display:none" onchange="onImageFile(this)"></label>
+            <button type="button" onclick="loadSample('Smiley')">Smiley</button>
+            <button type="button" onclick="loadSample('Gradient')">Gradient</button>
+            <button type="button" onclick="loadSample('Cross')">Cross</button>
+            <button type="button" onclick="clearImage()">Blank</button>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>#${ai} · ${esc(shortName(it.name, 20))} · ${S}×${S}</span><span>click a pixel to paint</span></div>
+            ${pixelGridHtml(it.pixels, S, P, true, 'px-grid')}
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label class="control-field" style="gap:6px;"><span>Class label</span>
+              <select onchange="onItemLabel(${ai}, this.value)">${I.classes.map((cn, c) => `<option value="${c}" ${c === it.label ? 'selected' : ''}>${esc(cn)}</option>`).join('')}</select>
+            </label>
+            <label class="control-field" style="gap:6px;"><span>Brush</span>
+              <input type="color" value="${I.brush}" style="width:44px;height:26px;padding:0;" onchange="onImageBrush(this.value)">
+            </label>
+          </div>
+          <div class="palette-hint">Teal lines mark the ${P}×${P} patch boundaries. Pixel values are in [0, 1].</div>
+        </div>
+      </div>`;
+
+    const thumbs = patches.map((_, idx) => {
+      const py = Math.floor(idx / n), px = idx % n;
+      const sub = Array.from({ length: P }, (_, dy) => Array.from({ length: P }, (_, dx) => it.pixels[py * P + dy][px * P + dx]));
+      return `<div class="patch-thumb"><small>${idx}</small>${pixelGridHtml(sub, P, 0, false, 'px-mini')}</div>`;
+    }).join('');
+    const flatRows = patches.map((p, idx) => `<tr><td class="row-label">p${idx}</td>${p.map(v => `<td class="flat-cell">${v.toFixed(2)}</td>`).join('')}</tr>`).join('');
+
+    const patchCard = `
+      <div class="node-card text-card">
+        <div class="node-header">
+          <div class="node-title-wrap">
+            <div class="node-title">Patchify</div>
+            <div class="shape-pill teal">[${N} × ${K}] per image</div>
+          </div>
+        </div>
+        <div class="node-body">
+          <div class="formula-box">${n}×${n} = ${N} patches · each flattened to K = ${P}·${P}${C === 3 ? '·3' : ''} = ${K} values</div>
+          <div>
+            <div class="matrix-section-label"><span>Patches of image #${ai} (row-major)</span><span>tokens = ${N}</span></div>
+            <div class="patch-thumbs" style="grid-template-columns:repeat(${Math.min(n, 6)}, 1fr);">${thumbs}</div>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>Flattened patches (N × K)</span><span>read-only</span></div>
+            <div class="flat-scroll"><table class="matrix-table"><tbody>${flatRows}</tbody></table></div>
+          </div>
+        </div>
+      </div>`;
+
+    const wRows = I.W.map((row, k) => `<tr><td class="row-label">k${k}</td>${row.map((v, d) => `
+      <td><input class="cell-input" type="number" step="0.1" value="${v}" onchange="onImgWEdit(${k}, ${d}, this.value)"></td>`).join('')}</tr>`).join('');
+    const bRow = `<tr><td class="row-label">b</td>${I.b.map((v, d) => `
+      <td><input class="cell-input" type="number" step="0.1" value="${v}" onchange="onImgBEdit(${d}, this.value)"></td>`).join('')}</tr>`;
+    const gwRows = g.gradW.map((row, k) => `<tr><td class="row-label">k${k}</td>${row.map(v => `<td><div class="cell-grad">${fmtGrad(v)}</div></td>`).join('')}</tr>`).join('');
+    const gbRow = `<tr><td class="row-label">b</td>${g.gradB.map(v => `<td><div class="cell-grad">${fmtGrad(v)}</div></td>`).join('')}</tr>`;
+
+    const embCard = `
+      <div class="node-card text-card">
+        <div class="node-header">
+          <div class="node-title-wrap">
+            <div class="node-title">Patch Embedding</div>
+            <div class="shape-pill teal">W [${K} × ${D}]</div>
+          </div>
+        </div>
+        <div class="node-controls">
+          <label class="control-field"><span>Embed Dim (D)</span>
+            <input type="number" min="1" max="8" value="${D}" onchange="onDimChange('D', this.value)">
+          </label>
+        </div>
+        <div class="node-body">
+          <div class="formula-box">X[n] = patch[n] · W<sub>p</sub> + b &nbsp;(shared by every image)</div>
+          ${showFwd ? `
+          <div>
+            <div class="matrix-section-label"><span>W<sub>p</sub> (K × D) and bias b</span><span>Editable</span></div>
+            <div class="emb-scroll"><div class="matrix-wrapper"><div class="bracket-left"></div>
+              <table class="matrix-table"><tbody>${wRows}${bRow}</tbody></table>
+            <div class="bracket-right"></div></div></div>
+          </div>` : ''}
+          ${showGrad ? `
+          <div>
+            <div class="formula-box grad-formula">∂L/∂W<sub>p</sub> = Σ<sub>b</sub> patchesᵀ · ∂L/∂X &nbsp; ∂L/∂b = Σ ∂L/∂X</div>
+            <div class="matrix-section-label grad-label"><span>∂L/∂W<sub>p</sub> and ∂L/∂b</span><span>Patch-Embed Grad</span></div>
+            <div class="emb-scroll"><div class="matrix-wrapper grad-bracket"><div class="bracket-left"></div>
+              <table class="matrix-table"><tbody>${gwRows}${gbRow}</tbody></table>
+            <div class="bracket-right"></div></div></div>
+          </div>` : ''}
+        </div>
+      </div>`;
+
+    return imageCard + link('patchify') + patchCard + link('project') + embCard + link('token vectors');
+  }
+
+  // ================= Output head: hidden -> logits -> softmax -> next token -> next word =================
+  function headInitVal(Dh) { return Number((freshRand() * Math.sqrt(3 / Math.max(1, Dh))).toFixed(3)); }
+
+  function syncHeadWeights() {
+    const H = state.head, V = state.text.vocab.length, Dh = getFinalOutputDim();
+    const oldW = H.W || [];
+    H.W = Array.from({ length: Dh }, (_, d) => Array.from({ length: V }, (_, v) =>
+      (oldW[d] && typeof oldW[d][v] === 'number') ? oldW[d][v] : headInitVal(Dh)));
+    const oldB = H.b || [];
+    H.b = Array.from({ length: V }, (_, v) => (typeof oldB[v] === 'number' ? oldB[v] : 0));
+  }
+
+  function headKeepCols(keep) {
+    const H = state.head;
+    if (!H.W) return;
+    H.W = H.W.map(row => row.filter((_, i) => keep[i]));
+    H.b = H.b.filter((_, i) => keep[i]);
+  }
+
+  function headTargets(useIds) {
+    const V = state.text.vocab.length, ov = state.head.override;
+    return useIds.map((_, l) => {
+      if (Object.prototype.hasOwnProperty.call(ov, l)) return (ov[l] >= 0 && ov[l] < V) ? ov[l] : -1;
+      return l < useIds.length - 1 ? useIds[l + 1] : -1; // next word in the sentence; last position has no label
+    });
+  }
+
+  function computeHead(Hh) {
+    const Hd = state.head, V = state.text.vocab.length;
+    const L = Hh.length, Dh = Hh[0].length;
+    const { ids } = textIds();
+    const useIds = ids.length ? ids : [0];
+    const targets = headTargets(useIds);
+    const z = [], p = [], preds = [];
+    for (let l = 0; l < L; l++) {
+      const row = Array(V).fill(0);
+      for (let v = 0; v < V; v++) {
+        let sum = Hd.b[v];
+        for (let d = 0; d < Dh; d++) sum += Hh[l][d] * Hd.W[d][v];
+        row[v] = sum;
+      }
+      const mx = Math.max(...row);
+      const ex = row.map(x => Math.exp(x - mx));
+      const tot = ex.reduce((a, c) => a + c, 0);
+      z.push(row);
+      p.push(ex.map(x => x / tot));
+      let best = 0;
+      for (let v = 1; v < V; v++) if (row[v] > row[best]) best = v;
+      preds.push(best);
+    }
+    const n = targets.filter(t => t >= 0).length;
+    let loss = 0;
+    const dz = zeros2D(L, V);
+    for (let l = 0; l < L; l++) {
+      if (targets[l] < 0) continue;
+      loss += -Math.log(Math.max(1e-12, p[l][targets[l]])) / n;
+      for (let v = 0; v < V; v++) dz[l][v] = (p[l][v] - (v === targets[l] ? 1 : 0)) / n;
+    }
+    const gradW = zeros2D(Dh, V), gradB = Array(V).fill(0), dH = zeros2D(L, Dh);
+    for (let l = 0; l < L; l++) for (let v = 0; v < V; v++) {
+      const g = dz[l][v];
+      if (g === 0) continue;
+      gradB[v] += g;
+      for (let d = 0; d < Dh; d++) {
+        gradW[d][v] += Hh[l][d] * g;
+        dH[l][d] += g * Hd.W[d][v];
+      }
+    }
+    return { kind: 'lm', H: Hh, z, p, preds, targets, n, loss, dz, gradW, gradB, dH, ids: useIds };
+  }
+
+  function onHeadToggle() {
+    state.head.enabled = !state.head.enabled;
+    resetTraining();
+    render();
+  }
+  function onHeadWEdit(d, v, raw) { const x = parseFloat(raw); state.head.W[d][v] = Number.isFinite(x) ? x : 0; render(); }
+  function onHeadBEdit(v, raw) { const x = parseFloat(raw); state.head.b[v] = Number.isFinite(x) ? x : 0; render(); }
+  function onHeadTarget(l, raw) { state.head.override[l] = parseInt(raw, 10); resetTraining(); render(); }
+  function onHeadTargetReset() { state.head.override = {}; resetTraining(); render(); }
+  function onAppendNextWord() {
+    const net = computeForwardAndBackward();
+    if (!net.head) return;
+    const id = net.head.preds[net.head.preds.length - 1];
+    const w = state.text.vocab[id];
+    if (!id || tokenize(state.text.sentence).length >= 12) return;
+    onSentenceChange((state.text.sentence.trim() + ' ' + w).trim());
+  }
+
+  function renderHeadCards(net, showFwd, showGrad) {
+    if (net.head.kind === 'cls') return renderClsCards(net, showFwd, showGrad);
+    const h = net.head, T = state.text;
+    const V = T.vocab.length, L = h.z.length, Dh = h.H[0].length;
+    const words = T.vocab.map(esc);
+    const colHead = `<tr><th></th>${words.map((w, v) => `<th>${w}<br><span style="font-weight:600;color:#8b5cf6">id ${v}</span></th>`).join('')}</tr>`;
+    const rowLab = l => `<td class="row-label">${l} · ${esc(T.vocab[h.ids[l]])}</td>`;
+    const link = label => `<div class="flow-link violet" title="${label}"><span>→</span></div>`;
+    const argmaxOf = row => row.indexOf(Math.max(...row));
+
+    // ---- Output head weights ----
+    const wRows = state.head.W.map((row, d) => `<tr><td class="row-label">h${d}</td>${row.map((x, v) => `
+      <td><input class="cell-input" style="min-width:60px" type="number" step="0.1" value="${x}" onchange="onHeadWEdit(${d}, ${v}, this.value)"></td>`).join('')}</tr>`).join('');
+    const bRow = `<tr><td class="row-label">b</td>${state.head.b.map((x, v) => `
+      <td><input class="cell-input" style="min-width:60px" type="number" step="0.1" value="${x}" onchange="onHeadBEdit(${v}, this.value)"></td>`).join('')}</tr>`;
+    const gwRows = h.gradW.map((row, d) => `<tr><td class="row-label">h${d}</td>${row.map(x => `<td><div class="cell-grad" style="min-width:60px">${fmtGrad(x)}</div></td>`).join('')}</tr>`).join('');
+    const gbRow = `<tr><td class="row-label">b</td>${h.gradB.map(x => `<td><div class="cell-grad" style="min-width:60px">${fmtGrad(x)}</div></td>`).join('')}</tr>`;
+
+    const headCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Output Head</div>
+          <div class="shape-pill violet">W<sub>head</sub> [${Dh} × ${V}]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">z = H · W<sub>head</sub> + b &nbsp;(hidden ${Dh}-d → ${V} vocab scores)</div>
+          ${showFwd ? `<div>
+            <div class="matrix-section-label"><span>W<sub>head</sub> (D × V) and bias b</span><span>Editable</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${wRows}${bRow}</tbody></table></div>
+          </div>` : ''}
+          ${showGrad ? `<div>
+            <div class="formula-box grad-formula">∂L/∂W<sub>head</sub> = Hᵀ · ∂L/∂z &nbsp; ∂L/∂b = Σₗ ∂L/∂z</div>
+            <div class="matrix-section-label grad-label"><span>∂L/∂W<sub>head</sub> and ∂L/∂b</span><span>Head Grad</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${gwRows}${gbRow}</tbody></table></div>
+          </div>` : ''}
+        </div>
+      </div>`;
+
+    // ---- Logits ----
+    const zRows = h.z.map((row, l) => { const a = argmaxOf(row); return `<tr>${rowLab(l)}${row.map((x, v) => `<td><span class="logit-cell ${v === a ? 'argmax' : ''}">${fmt(x)}</span></td>`).join('')}</tr>`; }).join('');
+    const dzRows = h.dz.map((row, l) => `<tr>${rowLab(l)}${row.map(x => `<td><div class="cell-grad" style="min-width:54px">${fmtGrad(x)}</div></td>`).join('')}</tr>`).join('');
+    const logitsCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Logits</div>
+          <div class="shape-pill violet">z [${L} × ${V}]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">z[l, v] = Σ<sub>d</sub> H[l,d]·W<sub>head</sub>[d,v] + b[v] &nbsp;(raw, unnormalized)</div>
+          ${showFwd ? `<div>
+            <div class="matrix-section-label"><span>Logits per position (row l predicts word l+1)</span><span>max highlighted</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${zRows}</tbody></table></div>
+          </div>` : ''}
+          ${showGrad ? `<div>
+            <div class="formula-box grad-formula">∂L/∂z = (p − y<sub>true</sub>) / n</div>
+            <div class="matrix-section-label grad-label"><span>∂L/∂z (L × V)</span><span>Logit Grad</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${dzRows}</tbody></table></div>
+          </div>` : ''}
+        </div>
+      </div>`;
+
+    // ---- Probabilities ----
+    const pRows = h.p.map((row, l) => { const a = argmaxOf(row); return `<tr>${rowLab(l)}${row.map((x, v) => `<td><span class="prob-cell ${v === a ? 'argmax' : ''} ${v === h.targets[l] ? 'is-target' : ''}" style="background:rgba(124,58,237,${(0.05 + 0.6 * x).toFixed(2)})" ${v === h.targets[l] ? 'title="target word"' : ''}>${x.toFixed(3)}</span></td>`).join('')}</tr>`; }).join('');
+    const probCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Probabilities</div>
+          <div class="shape-pill violet">p [${L} × ${V}]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">p = softmax(z) = e<sup>z<sub>v</sub></sup> / Σ e<sup>z</sup> &nbsp;(each row sums to 1)</div>
+          <div>
+            <div class="matrix-section-label"><span>Next-word distribution per position</span><span>teal box = target</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${pRows}</tbody></table></div>
+          </div>
+        </div>
+      </div>`;
+
+    // ---- Next token ----
+    const last = L - 1;
+    const order = h.p[last].map((x, v) => [x, v]).sort((a, b) => b[0] - a[0]).slice(0, 4);
+    const tokRows = h.p.map((row, l) => {
+      const a = h.preds[l], t = h.targets[l];
+      return `<tr class="${l === last ? 'last-row' : ''}"><td>${l}</td><td>${esc(T.vocab[h.ids[l]])}</td><td>id ${a}</td><td>${row[a].toFixed(3)}</td><td>${t >= 0 ? 'id ' + t : '—'}</td><td>${t < 0 ? '—' : (a === t ? '✓' : '✗')}</td></tr>`;
+    }).join('');
+    const tokCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Next Token</div>
+          <div class="shape-pill violet">argmax → id</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">next_id = argmax<sub>v</sub> p[l, v]</div>
+          <div>
+            <div class="matrix-section-label"><span>Predicted id per position</span><span>last = next</span></div>
+            <table class="next-table"><thead><tr><th>pos</th><th>input</th><th>pred</th><th>p</th><th>target</th><th></th></tr></thead><tbody>${tokRows}</tbody></table>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>Top candidates after the sentence</span><span>token ids</span></div>
+            ${order.map(([x, v]) => `<div class="cand-row"><span class="cand-name">id ${v}</span><span class="cand-bar" style="width:${Math.max(2, Math.round(x * 120))}px"></span><span class="cand-pct">${(x * 100).toFixed(1)}%</span></div>`).join('')}
+          </div>
+        </div>
+      </div>`;
+
+    // ---- Next word ----
+    const lastId = h.preds[last], lastWord = T.vocab[lastId];
+    const tokens = tokenize(T.sentence);
+    const canAppend = lastId !== 0 && tokens.length < 12;
+    const wordChips = h.preds.map((a, l) => `<div class="token-chip" style="border-color:#ddd6fe;background:#f5f3ff;color:#5b21b6;">${esc(T.vocab[h.ids[l]])} → ${esc(T.vocab[a])}<small>pos ${l}</small></div>`).join('');
+    const wordCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Next Word</div>
+          <div class="shape-pill violet">dictionary[id]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="next-word-big">
+            <div class="ctx">“${esc(tokens.join(' ') || '…')}” →</div>
+            <div class="word">${esc(lastWord)}</div>
+            <div class="conf">p = ${(h.p[last][lastId] * 100).toFixed(1)}% · id ${lastId}${state.stepCount === 0 ? ' · untrained (random head)' : ' · after ' + state.stepCount + ' SGD steps'}</div>
+          </div>
+          <button type="button" class="violet-btn" ${canAppend ? '' : 'disabled'} onclick="onAppendNextWord()" title="Append the predicted word to the sentence and predict again">+ Append “${esc(lastWord)}” &amp; continue</button>
+          <div>
+            <div class="matrix-section-label"><span>Word → predicted next word</span><span>per position</span></div>
+            <div class="token-chips">${wordChips}</div>
+          </div>
+        </div>
+      </div>`;
+
+    return headCard + link('hidden → logits') + logitsCard + link('softmax') + probCard + link('argmax') + tokCard + link('dictionary lookup') + wordCard + link('compare with target');
+  }
+
+  function renderHeadTargetCard(net) {
+    const h = net.head, T = state.text;
+    const rows = h.ids.map((id, l) => {
+      const t = h.targets[l];
+      return `<tr><td>${l}</td><td><b>${esc(T.vocab[id])}</b></td><td>→</td><td>
+        <select class="tgt-select" onchange="onHeadTarget(${l}, this.value)">
+          <option value="-1" ${t < 0 ? 'selected' : ''}>— ignore —</option>
+          ${T.vocab.map((w, v) => `<option value="${v}" ${v === t ? 'selected' : ''}>${esc(w)}</option>`).join('')}
+        </select></td></tr>`;
+    }).join('');
+    return `
+      <div class="node-card target-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Ground Truth (next word)</div>
+          <div class="shape-pill green">[${h.ids.length}] targets · n = ${h.n}</div>
+        </div></div>
+        <div class="node-controls">
+          <button type="button" onclick="onHeadTargetReset()">Reset to sentence shift</button>
+        </div>
+        <div class="node-body">
+          <div class="formula-box">target<sub>l</sub> = word<sub>l+1</sub> &nbsp;(last position has no label → ignored)</div>
+          <table class="next-table"><thead><tr><th>pos</th><th>input</th><th></th><th>target next word</th></tr></thead><tbody>${rows}</tbody></table>
+        </div>
+      </div>`;
+  }
+
+
+  // ================= Classification head (image mode): pool -> classifier -> softmax -> class =================
+  function syncClsWeights() {
+    const H = state.head, C = state.image.classes.length, Dh = getFinalOutputDim();
+    const oldW = H.cW || [];
+    H.cW = Array.from({ length: Dh }, (_, d) => Array.from({ length: C }, (_, c) =>
+      (oldW[d] && typeof oldW[d][c] === 'number') ? oldW[d][c] : headInitVal(Dh)));
+    const oldB = H.cb || [];
+    H.cb = Array.from({ length: C }, (_, c) => (typeof oldB[c] === 'number' ? oldB[c] : 0));
+  }
+
+  function computeCls(Hb) {
+    const I = state.image, Hd = state.head;
+    const C = I.classes.length, B = Hb.length, N = Hb[0].length, Dh = Hb[0][0].length;
+    const targets = I.items.map(it => Math.min(C - 1, Math.max(0, it.label)));
+    const pooled = Hb.map(img => Array.from({ length: Dh }, (_, d) => img.reduce((a, row) => a + row[d], 0) / N));
+    const z = [], p = [], preds = [];
+    for (let b = 0; b < B; b++) {
+      const row = Array(C).fill(0);
+      for (let c = 0; c < C; c++) {
+        let sum = Hd.cb[c];
+        for (let d = 0; d < Dh; d++) sum += pooled[b][d] * Hd.cW[d][c];
+        row[c] = sum;
+      }
+      const mx = Math.max(...row);
+      const ex = row.map(x => Math.exp(x - mx));
+      const tot = ex.reduce((a, c) => a + c, 0);
+      z.push(row);
+      p.push(ex.map(x => x / tot));
+      let best = 0;
+      for (let c = 1; c < C; c++) if (row[c] > row[best]) best = c;
+      preds.push(best);
+    }
+    let loss = 0;
+    const dz = zeros2D(B, C);
+    for (let b = 0; b < B; b++) {
+      loss += -Math.log(Math.max(1e-12, p[b][targets[b]])) / B;
+      for (let c = 0; c < C; c++) dz[b][c] = (p[b][c] - (c === targets[b] ? 1 : 0)) / B;
+    }
+    const gradW = zeros2D(Dh, C), gradB = Array(C).fill(0);
+    const dpool = zeros2D(B, Dh);
+    for (let b = 0; b < B; b++) for (let c = 0; c < C; c++) {
+      const gz = dz[b][c];
+      gradB[c] += gz;
+      for (let d = 0; d < Dh; d++) {
+        gradW[d][c] += pooled[b][d] * gz;
+        dpool[b][d] += gz * Hd.cW[d][c];
+      }
+    }
+    const dH3 = Array.from({ length: B }, (_, b) => Array.from({ length: N }, () => dpool[b].map(v => v / N)));
+    const correct = preds.filter((a, b) => a === targets[b]).length;
+    return { kind: 'cls', H: Hb, pooled, z, p, preds, targets, loss, dz, gradW, gradB, dH3, B, N, C, correct };
+  }
+
+  function onClsWEdit(d, c, raw) { const x = parseFloat(raw); state.head.cW[d][c] = Number.isFinite(x) ? x : 0; render(); }
+  function onClsBEdit(c, raw) { const x = parseFloat(raw); state.head.cb[c] = Number.isFinite(x) ? x : 0; render(); }
+
+  function renderClsCards(net, showFwd, showGrad) {
+    const h = net.head, I = state.image;
+    const C = h.C, B = h.B, N = h.N, Dh = h.pooled[0].length;
+    const ai = Math.min(state.activeBatch, B - 1);
+    const classNames = I.classes.map(esc);
+    const colHead = `<tr><th></th>${classNames.map((w, c) => `<th>${w}<br><span style="font-weight:600;color:#8b5cf6">class ${c}</span></th>`).join('')}</tr>`;
+    const rowLab = b => `<td class="row-label" style="${b === ai ? 'font-weight:900;' : ''}">#${b} · ${esc(shortName(I.items[b].name, 10))}</td>`;
+    const link = label => `<div class="flow-link violet" title="${label}"><span>→</span></div>`;
+    const argmaxOf = row => row.indexOf(Math.max(...row));
+
+    const wRows = state.head.cW.map((row, d) => `<tr><td class="row-label">h${d}</td>${row.map((x, c) => `
+      <td><input class="cell-input" style="min-width:60px" type="number" step="0.1" value="${x}" onchange="onClsWEdit(${d}, ${c}, this.value)"></td>`).join('')}</tr>`).join('');
+    const bRow = `<tr><td class="row-label">b</td>${state.head.cb.map((x, c) => `
+      <td><input class="cell-input" style="min-width:60px" type="number" step="0.1" value="${x}" onchange="onClsBEdit(${c}, this.value)"></td>`).join('')}</tr>`;
+    const gwRows = h.gradW.map((row, d) => `<tr><td class="row-label">h${d}</td>${row.map(x => `<td><div class="cell-grad" style="min-width:60px">${fmtGrad(x)}</div></td>`).join('')}</tr>`).join('');
+    const gbRow = `<tr><td class="row-label">b</td>${h.gradB.map(x => `<td><div class="cell-grad" style="min-width:60px">${fmtGrad(x)}</div></td>`).join('')}</tr>`;
+    const poolRows = h.pooled.map((row, b) => `<tr>${rowLab(b)}${row.map(x => `<td><span class="logit-cell">${fmt(x)}</span></td>`).join('')}</tr>`).join('');
+    const poolHead = `<tr><th></th>${Array.from({ length: Dh }, (_, d) => `<th>h${d}</th>`).join('')}</tr>`;
+
+    const headCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Classifier Head</div>
+          <div class="shape-pill violet">W<sub>cls</sub> [${Dh} × ${C}]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">h = mean<sub>n</sub> H[n] &nbsp;(pool ${N} patches) &nbsp;·&nbsp; z = h · W<sub>cls</sub> + b</div>
+          ${showFwd ? `<div>
+            <div class="matrix-section-label"><span>Pooled image features h (B × D)</span><span>mean over patches</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${poolHead}</thead><tbody>${poolRows}</tbody></table></div>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>W<sub>cls</sub> (D × classes) and bias b</span><span>Editable</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${wRows}${bRow}</tbody></table></div>
+          </div>` : ''}
+          ${showGrad ? `<div>
+            <div class="formula-box grad-formula">∂L/∂W<sub>cls</sub> = hᵀ · ∂L/∂z &nbsp; ∂L/∂b = Σ<sub>b</sub> ∂L/∂z</div>
+            <div class="matrix-section-label grad-label"><span>∂L/∂W<sub>cls</sub> and ∂L/∂b</span><span>Head Grad</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${gwRows}${gbRow}</tbody></table></div>
+          </div>` : ''}
+        </div>
+      </div>`;
+
+    const zRows = h.z.map((row, b) => { const a = argmaxOf(row); return `<tr>${rowLab(b)}${row.map((x, c) => `<td><span class="logit-cell ${c === a ? 'argmax' : ''}">${fmt(x)}</span></td>`).join('')}</tr>`; }).join('');
+    const dzRows = h.dz.map((row, b) => `<tr>${rowLab(b)}${row.map(x => `<td><div class="cell-grad" style="min-width:54px">${fmtGrad(x)}</div></td>`).join('')}</tr>`).join('');
+    const logitsCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Logits</div>
+          <div class="shape-pill violet">z [${B} × ${C}]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">z[b, c] = Σ<sub>d</sub> h[b,d]·W<sub>cls</sub>[d,c] + b[c] &nbsp;(one score per class)</div>
+          ${showFwd ? `<div>
+            <div class="matrix-section-label"><span>Class scores</span><span>max highlighted</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${zRows}</tbody></table></div>
+          </div>` : ''}
+          ${showGrad ? `<div>
+            <div class="formula-box grad-formula">∂L/∂z = (p − y) / B</div>
+            <div class="matrix-section-label grad-label"><span>∂L/∂z (B × C)</span><span>Logit Grad</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${dzRows}</tbody></table></div>
+          </div>` : ''}
+        </div>
+      </div>`;
+
+    const pRows = h.p.map((row, b) => { const a = argmaxOf(row); return `<tr>${rowLab(b)}${row.map((x, c) => `<td><span class="prob-cell ${c === a ? 'argmax' : ''} ${c === h.targets[b] ? 'is-target' : ''}" style="background:rgba(124,58,237,${(0.05 + 0.6 * x).toFixed(2)})" ${c === h.targets[b] ? 'title="true class"' : ''}>${x.toFixed(3)}</span></td>`).join('')}</tr>`; }).join('');
+    const probCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Probabilities</div>
+          <div class="shape-pill violet">p [${B} × ${C}]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">p = softmax(z) &nbsp;(each row sums to 1)</div>
+          <div>
+            <div class="matrix-section-label"><span>Class probabilities</span><span>teal = true class</span></div>
+            <div class="emb-scroll"><table class="head-table"><thead>${colHead}</thead><tbody>${pRows}</tbody></table></div>
+          </div>
+        </div>
+      </div>`;
+
+    const predRows = h.preds.map((a, b) => `<tr class="${b === ai ? 'last-row' : ''}"><td>#${b}</td><td>${esc(shortName(I.items[b].name, 10))}</td><td>${classNames[a]}</td><td>${h.p[b][a].toFixed(3)}</td><td>${classNames[h.targets[b]]}</td><td>${a === h.targets[b] ? '✓' : '✗'}</td></tr>`).join('');
+    const predCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Predicted Class</div>
+          <div class="shape-pill violet">argmax → class id</div>
+        </div></div>
+        <div class="node-body">
+          <div class="formula-box">ŷ = argmax<sub>c</sub> p[b, c]</div>
+          <div>
+            <div class="matrix-section-label"><span>Prediction per image</span><span>${h.correct} / ${B} correct</span></div>
+            <table class="next-table"><thead><tr><th>img</th><th>name</th><th>pred</th><th>p</th><th>true</th><th></th></tr></thead><tbody>${predRows}</tbody></table>
+          </div>
+        </div>
+      </div>`;
+
+    const it = I.items[ai], pa = h.preds[ai];
+    const bars = h.p[ai].map((x, c) => [x, c]).sort((a, b) => b[0] - a[0]).map(([x, c]) => `<div class="cand-row"><span class="cand-name">${classNames[c]}</span><span class="cand-bar" style="width:${Math.max(2, Math.round(x * 110))}px"></span><span class="cand-pct">${(x * 100).toFixed(1)}%</span></div>`).join('');
+    const labelCard = `
+      <div class="node-card head-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Class Label</div>
+          <div class="shape-pill violet">classes[ŷ]</div>
+        </div></div>
+        <div class="node-body">
+          <div class="next-word-big" style="display:flex; gap:10px; align-items:center; justify-content:center;">
+            <div class="cls-thumb">${pixelGridHtml(it.pixels, I.S, 0, false, 'px-mini')}</div>
+            <div>
+              <div class="ctx">image #${ai} is a</div>
+              <div class="word" style="font-size:22px;">${classNames[pa]}</div>
+              <div class="conf">p = ${(h.p[ai][pa] * 100).toFixed(1)}% · ${pa === h.targets[ai] ? '✓ matches label' : '✗ label is ' + classNames[h.targets[ai]]}${state.stepCount === 0 ? ' · untrained' : ''}</div>
+            </div>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>Probabilities for #${ai}</span><span>${h.correct} / ${B} correct</span></div>
+            ${bars}
+          </div>
+        </div>
+      </div>`;
+
+    return headCard + link('pool → logits') + logitsCard + link('softmax') + probCard + link('argmax') + predCard + link('class names') + labelCard + link('compare with labels');
+  }
+
+  function renderClsTargetCard(net) {
+    const h = net.head, I = state.image;
+    const rows = I.items.map((it, b) => `<tr class="${b === Math.min(state.activeBatch, h.B - 1) ? 'last-row' : ''}"><td>#${b}</td><td>${esc(shortName(it.name, 10))}</td><td>→</td><td>
+        <select class="tgt-select" onchange="onItemLabel(${b}, this.value)">${I.classes.map((cn, c) => `<option value="${c}" ${c === it.label ? 'selected' : ''}>${esc(cn)}</option>`).join('')}</select></td></tr>`).join('');
+    const classRows = I.classes.map((cn, c) => `<div class="class-row"><span class="cid">${c}</span>
+        <input class="text-field" type="text" value="${esc(cn)}" onchange="onClassName(${c}, this.value)">
+        ${I.classes.length > 2 ? `<button type="button" class="mini-x" style="color:var(--rose);border-color:var(--rose-border);" onclick="onRemoveClass(${c})">✕</button>` : ''}</div>`).join('');
+    return `
+      <div class="node-card target-card">
+        <div class="node-header"><div class="node-title-wrap">
+          <div class="node-title">Ground Truth (class labels)</div>
+          <div class="shape-pill green">[${h.B}] labels · ${I.classes.length} classes</div>
+        </div></div>
+        <div class="node-body">
+          <div>
+            <div class="matrix-section-label"><span>Classes</span><span>rename / add</span></div>
+            ${classRows}
+            <button type="button" onclick="onAddClass()" ${I.classes.length >= 8 ? 'disabled' : ''}>+ Class</button>
+          </div>
+          <div>
+            <div class="matrix-section-label"><span>True class of each image</span><span>y<sub>b</sub></span></div>
+            <table class="next-table"><thead><tr><th>img</th><th>name</th><th></th><th>true class</th></tr></thead><tbody>${rows}</tbody></table>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function getLayerMeta(type) {
+    const map = {
+      linear: {
+        title: 'Linear Projection',
+        formula: 'Z = X · W + b',
+        gradFormula: '∂L/∂W = Xᵀ·∂L/∂Z,  ∂L/∂X = ∂L/∂Z·Wᵀ'
+      },
+      moe: {
+        title: 'Mixture of Experts (MoE)',
+        formula: 'Y = Σ<sub>k∈TopK</sub> g<sub>k</sub>(X) · E<sub>k</sub>(X),  g = Softmax<sub>TopK</sub>(XW<sub>g</sub> + b<sub>g</sub>)',
+        gradFormula: '∂L/∂g<sub>k</sub> = ∂L/∂Y · E<sub>k</sub>(X)ᵀ,  ∂L/∂W<sub>E<sub>k</sub></sub> = g<sub>k</sub>·Xᵀ·∂L/∂Y'
+      },
+      relu: {
+        title: 'ReLU Activation',
+        formula: 'Y = max(0, X)',
+        gradFormula: '∂L/∂X = ∂L/∂Y ⊙ 𝟙(X &gt; 0)'
+      },
+      gelu: {
+        title: 'GELU Activation',
+        formula: 'Y = x · Φ(x)',
+        gradFormula: '∂L/∂X = ∂L/∂Y ⊙ [Φ(x) + x·φ(x)]'
+      },
+      softmax: {
+        title: 'Softmax',
+        formula: 'Yᵢ = exp(xᵢ) / Σⱼ exp(xⱼ)',
+        gradFormula: '∂L/∂xᵢ = yᵢ · (∂L/∂yᵢ − Σⱼ yⱼ·∂L/∂yⱼ)'
+      },
+      layernorm: {
+        title: 'LayerNorm',
+        formula: 'Y = (X − μ) / √(σ² + ε)',
+        gradFormula: '∂L/∂X = (D·∂L/∂Y − Σ∂L/∂Y − x̂·Σ∂L/∂Y·x̂)/(D·σ)'
+      },
+      attention: {
+        title: 'Self-Attention',
+        formula: 'Y = Softmax(XXᵀ / √d) · X',
+        gradFormula: '∂L/∂X = Pᵀ·∂L/∂Y + (∂L/∂S + ∂L/∂Sᵀ)·X'
+      },
+      residual: {
+        title: 'Residual Scale',
+        formula: 'Y = X + α · X',
+        gradFormula: '∂L/∂X = (1 + α) · ∂L/∂Y'
+      }
+    };
+    return map[type] || { title: type, formula: '', gradFormula: '' };
+  }
+
+  function renderDropSlot(insertIndex) {
+    return `
+      <div class="drop-slot" data-insert-idx="${insertIndex}">
+        <div class="drop-slot-arrow">→</div>
+        <div class="drop-slot-label">Drop here</div>
+        <button type="button" class="drop-slot-quick">+ Insert</button>
+      </div>
+    `;
+  }
+
+  function getActiveDragType(e) {
+    let fromTransfer = '';
+    try {
+      if (e && e.dataTransfer) {
+        fromTransfer = e.dataTransfer.getData('text/plain') || '';
+      }
+    } catch (_) {}
+    return fromTransfer || draggedLayerType || pointerDragType || 'linear';
+  }
+
+  function findClosestDropSlot(clientX, clientY, maxDist = 160) {
+    const slots = Array.from(document.querySelectorAll('.drop-slot'));
+    let best = null, bestDist = Infinity;
+    for (const slot of slots) {
+      const r = slot.getBoundingClientRect();
+      const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+      const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+      const d = Math.hypot(dx, dy);
+      if (d < bestDist) { bestDist = d; best = slot; }
+    }
+    return bestDist <= maxDist ? best : null;
+  }
+
+  function bindDropSlots() {
+    document.querySelectorAll('.drop-slot').forEach(slot => {
+      const idx = parseInt(slot.getAttribute('data-insert-idx'), 10);
+      // Quick "+ Insert" button inserts a Linear layer when nothing is being dragged
+      const btn = slot.querySelector('.drop-slot-quick');
+      if (btn) btn.onclick = e => { e.stopPropagation(); insertLayerAt('linear', idx); };
+    });
+  }
+
+  function renderEditableMatrix(matrix2D, kind, layerIdx = -1, highlightSet = null, isBiasVector = false, hlMode = 'fwd', isTarget = false, expertIdx = -1) {
+    const hlClass = hlMode === 'bwd' ? 'involved-grad-cell' : 'involved-cell';
+    const rows = matrix2D.map((row, r) => {
+      const cells = row.map((val, c) => {
+        const key = isBiasVector ? `${c}` : `${r},${c}`;
+        const isInvolved = highlightSet && highlightSet.has(key);
+        return `
+          <td>
+            <input class="cell-input ${isTarget ? 'target-input' : ''} ${isInvolved ? hlClass : ''}"
+                   type="number" step="0.1" value="${val}"
+                   onchange="onMatrixCellEdit('${kind}', ${layerIdx}, ${r}, ${c}, this.value, ${expertIdx})">
+          </td>
+        `;
+      }).join('');
+      return `<tr>${cells}</tr>`;
+    }).join('');
+
+    return `
+      <div class="matrix-wrapper">
+        <div class="bracket-left"></div>
+        <table class="matrix-table"><tbody>${rows}</tbody></table>
+        <div class="bracket-right"></div>
+      </div>
+    `;
+  }
+
+  function renderOutputMatrix(matrix2D, layerIdx, highlightZero, involvedSet = null) {
+    const rows = matrix2D.map((row, l) => {
+      const cells = row.map((val, d) => {
+        const sel = state.selection;
+        const isSelected = sel && sel.mode === 'fwd' && sel.target === 'layer' &&
+          sel.layerIdx === layerIdx && sel.l === l && sel.d === d;
+        const isInvolved = !isSelected && involvedSet && involvedSet.has(`${l},${d}`);
+        const isZero = highlightZero && Math.abs(val) < 1e-9;
+        return `
+          <td>
+            <div class="cell-val ${isSelected ? 'selected-cell' : ''} ${isInvolved ? 'involved-cell' : ''} ${isZero ? 'zeroed' : ''}"
+                 onclick="selectForwardCell(${layerIdx}, ${l}, ${d})">${fmt(val)}</div>
+          </td>
+        `;
+      }).join('');
+      return `<tr>${cells}</tr>`;
+    }).join('');
+
+    return `
+      <div class="matrix-wrapper">
+        <div class="bracket-left"></div>
+        <table class="matrix-table"><tbody>${rows}</tbody></table>
+        <div class="bracket-right"></div>
+      </div>
+    `;
+  }
+
+  function renderGradMatrix(matrix2D, targetKind, layerIdx = -1, involvedSet = null, isBiasVector = false, expertIdx = -1) {
+    const rows = matrix2D.map((row, r) => {
+      const cells = row.map((val, c) => {
+        const sel = state.selection;
+        let isSelected = false;
+        if (sel && sel.mode === 'bwd' && sel.target === targetKind && sel.layerIdx === layerIdx) {
+          if (targetKind === 'weight' || targetKind === 'W_gate') isSelected = (sel.r === r && sel.c === c);
+          else if (targetKind === 'bias' || targetKind === 'b_gate') isSelected = (sel.c === c);
+          else if (targetKind === 'E_W') isSelected = (sel.expertIdx === expertIdx && sel.r === r && sel.c === c);
+          else if (targetKind === 'E_b') isSelected = (sel.expertIdx === expertIdx && sel.c === c);
+          else isSelected = (sel.l === r && sel.d === c);
+        }
+        const key = isBiasVector ? `${c}` : `${r},${c}`;
+        const isInvolved = !isSelected && involvedSet && involvedSet.has(key);
+        return `
+          <td>
+            <div class="cell-grad ${isSelected ? 'selected-grad-cell' : ''} ${isInvolved ? 'involved-grad-cell' : ''}"
+                 onclick="selectGradCell('${targetKind}', ${layerIdx}, ${r}, ${c}, ${expertIdx})">${fmtGrad(val)}</div>
+          </td>
+        `;
+      }).join('');
+      return `<tr>${cells}</tr>`;
+    }).join('');
+
+    return `
+      <div class="matrix-wrapper grad-bracket">
+        <div class="bracket-left"></div>
+        <table class="matrix-table"><tbody>${rows}</tbody></table>
+        <div class="bracket-right"></div>
+      </div>
+    `;
+  }
+
+  function onDimChange(dimKey, rawVal) {
+    if (frontEndOn() && dimKey !== 'D') { render(); return; }
+    const val = Math.max(1, Math.min(12, parseInt(rawVal, 10) || 1));
+    const B = dimKey === 'B' ? val : state.B;
+    const L = dimKey === 'L' ? val : state.L;
+    const D = dimKey === 'D' ? val : state.D;
+    resizeInputTensor(B, L, D);
+    state.selection = null;
+    render();
+  }
+
+  function onBatchSelect(val) {
+    state.activeBatch = parseInt(val, 10) || 0;
+    render();
+  }
+
+  function onLayerOutDimChange(layerIdx, rawVal) {
+    const val = Math.max(1, Math.min(8, parseInt(rawVal, 10) || 1));
+    state.layers[layerIdx].outDim = val;
+    state.selection = null;
+    render();
+  }
+
+  function onMoeConfigChange(layerIdx, field, rawVal) {
+    const layer = state.layers[layerIdx];
+    if (!layer || layer.type !== 'moe') return;
+    if (field === 'numExperts') {
+      layer.numExperts = Math.max(2, Math.min(6, parseInt(rawVal, 10) || 3));
+      if (layer.topK > layer.numExperts) layer.topK = layer.numExperts;
+    } else if (field === 'topK') {
+      layer.topK = Math.max(1, Math.min(layer.numExperts, parseInt(rawVal, 10) || 2));
+    } else if (field === 'outDim') {
+      layer.outDim = Math.max(1, Math.min(8, parseInt(rawVal, 10) || 3));
+    } else if (field === 'auxWeight') {
+      layer.auxWeight = Math.max(0, Math.min(1, parseFloat(rawVal) || 0));
+    }
+    state.selection = null;
+    state.stepCount = 0;
+    state.prevLoss = null;
+    render();
+  }
+
+  function onMoeTokenChange(layerIdx, rawVal) {
+    const layer = state.layers[layerIdx];
+    if (!layer || layer.type !== 'moe') return;
+    layer.inspectToken = parseInt(rawVal, 10) || 0;
+    render();
+  }
+
+  function onResidualAlphaChange(layerIdx, rawVal) {
+    state.layers[layerIdx].alpha = parseFloat(rawVal) || 0;
+    render();
+  }
+
+  function onLossTypeChange(val) {
+    state.lossType = val;
+    state.prevLoss = null;
+    render();
+  }
+
+  function onMatrixCellEdit(kind, layerIdx, r, c, rawVal, expertIdx = -1) {
+    const val = parseFloat(rawVal);
+    const num = Number.isFinite(val) ? val : 0;
+    if (kind === 'input') {
+      if (state.image.enabled) {
+        // X is derived from the image; edit the patch-embedding weights instead
+      } else if (state.text.enabled) {
+        const { ids } = textIds();
+        const id = ids.length ? ids[r] : 0;
+        state.text.emb[id][c] = num;
+      } else {
+        state.inputTensor[state.activeBatch][r][c] = num;
+      }
+    } else if (kind === 'target') {
+      state.targetTensor[state.activeBatch][r][c] = num;
+    } else if (kind === 'W') {
+      state.layers[layerIdx].W[r][c] = num;
+    } else if (kind === 'b') {
+      state.layers[layerIdx].b[c] = num;
+    } else if (kind === 'W_gate') {
+      state.layers[layerIdx].W_gate[r][c] = num;
+    } else if (kind === 'b_gate') {
+      state.layers[layerIdx].b_gate[c] = num;
+    } else if (kind === 'E_W') {
+      state.layers[layerIdx].experts[expertIdx].W[r][c] = num;
+    } else if (kind === 'E_b') {
+      state.layers[layerIdx].experts[expertIdx].b[c] = num;
+    }
+    render();
+  }
+
+  function fillTargetPreset(preset) {
+    const outD = getFinalOutputDim();
+    for (let b = 0; b < state.B; b++) {
+      for (let l = 0; l < state.L; l++) {
+        for (let d = 0; d < outD; d++) {
+          if (preset === 'onehot') {
+            state.targetTensor[b][l][d] = (d === (l % outD)) ? 1.0 : 0.0;
+          } else if (preset === 'zeros') {
+            state.targetTensor[b][l][d] = 0.0;
+          } else if (preset === 'copy_input') {
+            state.targetTensor[b][l][d] = (state.inputTensor[b][l][d] !== undefined)
+              ? state.inputTensor[b][l][d]
+              : 0.0;
+          }
+        }
+      }
+    }
+    render();
+  }
+
+  function stepSGD(numSteps = 1) {
+    const lr = Math.max(0.0001, parseFloat(document.getElementById('lrInput').value) || 0.1);
+    state.lr = lr;
+
+    for (let s = 0; s < numSteps; s++) {
+      const net = computeForwardAndBackward();
+      state.prevLoss = net.lossVal;
+
+      net.steps.forEach(step => {
+        const layer = step.layer;
+        if (layer.type === 'linear') {
+          for (let r = 0; r < layer.W.length; r++) {
+            for (let c = 0; c < layer.outDim; c++) {
+              layer.W[r][c] = Number((layer.W[r][c] - lr * step.gradW[r][c]).toFixed(4));
+            }
+          }
+          for (let c = 0; c < layer.outDim; c++) {
+            layer.b[c] = Number((layer.b[c] - lr * step.gradB[c]).toFixed(4));
+          }
+        } else if (layer.type === 'moe') {
+          for (let r = 0; r < layer.W_gate.length; r++) {
+            for (let e = 0; e < layer.numExperts; e++) {
+              layer.W_gate[r][e] = Number((layer.W_gate[r][e] - lr * step.gradWgate[r][e]).toFixed(4));
+            }
+          }
+          for (let e = 0; e < layer.numExperts; e++) {
+            layer.b_gate[e] = Number((layer.b_gate[e] - lr * step.gradBgate[e]).toFixed(4));
+            for (let r = 0; r < layer.experts[e].W.length; r++) {
+              for (let c = 0; c < layer.outDim; c++) {
+                layer.experts[e].W[r][c] = Number((layer.experts[e].W[r][c] - lr * step.gradExperts[e].dW[r][c]).toFixed(4));
+              }
+            }
+            for (let c = 0; c < layer.outDim; c++) {
+              layer.experts[e].b[c] = Number((layer.experts[e].b[c] - lr * step.gradExperts[e].dB[c]).toFixed(4));
+            }
+          }
+        }
+      });
+      if (net.head) {
+        const H = state.head;
+        const isCls = net.head.kind === 'cls';
+        const Wm = isCls ? H.cW : H.W, bv = isCls ? H.cb : H.b;
+        for (let d = 0; d < Wm.length; d++) for (let v = 0; v < Wm[d].length; v++) {
+          Wm[d][v] = Number((Wm[d][v] - lr * net.head.gradW[d][v]).toFixed(5));
+        }
+        for (let v = 0; v < bv.length; v++) bv[v] = Number((bv[v] - lr * net.head.gradB[v]).toFixed(5));
+      }
+      if (state.image.enabled) {
+        const I = state.image;
+        const g = computeImageGrad(net);
+        for (let k = 0; k < I.W.length; k++) for (let d = 0; d < state.D; d++) {
+          I.W[k][d] = Number((I.W[k][d] - lr * g.gradW[k][d]).toFixed(4));
+        }
+        for (let d = 0; d < state.D; d++) I.b[d] = Number((I.b[d] - lr * g.gradB[d]).toFixed(4));
+      } else if (state.text.enabled) {
+        const T = state.text;
+        const { ids } = textIds();
+        const useIds = ids.length ? ids : [0];
+        useIds.forEach((id, l) => {
+          for (let d = 0; d < state.D; d++) {
+            T.emb[id][d] = Number((T.emb[id][d] - lr * net.gradInputX[0][l][d]).toFixed(4));
+          }
+        });
+      }
+      state.stepCount += 1;
+    }
+    render();
+  }
+
+  function selectForwardCell(layerIdx, l, d) {
+    const sel = state.selection;
+    if (sel && sel.mode === 'fwd' && sel.target === 'layer' &&
+        sel.layerIdx === layerIdx && sel.l === l && sel.d === d) {
+      state.selection = null;
+    } else {
+      state.selection = { mode: 'fwd', target: 'layer', layerIdx, l, d };
+    }
+    render();
+  }
+
+  function selectGradCell(targetKind, layerIdx, r, c, expertIdx = -1) {
+    const sel = state.selection;
+    let nextSel;
+    if (targetKind === 'weight') {
+      nextSel = { mode: 'bwd', target: 'weight', layerIdx, r, c };
+    } else if (targetKind === 'bias') {
+      nextSel = { mode: 'bwd', target: 'bias', layerIdx, c };
+    } else if (targetKind === 'W_gate') {
+      nextSel = { mode: 'bwd', target: 'W_gate', layerIdx, r, c };
+    } else if (targetKind === 'b_gate') {
+      nextSel = { mode: 'bwd', target: 'b_gate', layerIdx, c };
+    } else if (targetKind === 'E_W') {
+      nextSel = { mode: 'bwd', target: 'E_W', layerIdx, expertIdx, r, c };
+    } else if (targetKind === 'E_b') {
+      nextSel = { mode: 'bwd', target: 'E_b', layerIdx, expertIdx, c };
+    } else {
+      nextSel = { mode: 'bwd', target: targetKind, layerIdx, l: r, d: c };
+    }
+
+    const isSame = sel && sel.mode === 'bwd' && sel.target === nextSel.target &&
+      sel.layerIdx === nextSel.layerIdx && sel.l === nextSel.l && sel.d === nextSel.d &&
+      sel.r === nextSel.r && sel.c === nextSel.c && sel.expertIdx === nextSel.expertIdx;
+
+    state.selection = isSame ? null : nextSel;
+    render();
+  }
+
+  function clearHighlight() {
+    state.selection = null;
+    render();
+  }
+
+  function updateInspector(net, deps) {
+    const badgeEl = document.getElementById('inspectorBadge');
+    const traceEl = document.getElementById('inspectorTrace');
+    const clearBtn = document.getElementById('clearHighlightBtn');
+    const sel = state.selection;
+
+    if (!deps.active || !sel) {
+      badgeEl.className = 'inspector-badge fwd';
+      badgeEl.textContent = 'Inspector';
+      traceEl.className = 'inspector-trace';
+      traceEl.textContent = 'Click any Forward output cell (blue upstream trace) or Gradient ∂L cell (rose downstream chain-rule trace).';
+      clearBtn.style.display = 'none';
+      return;
+    }
+
+    const bIdx = state.activeBatch;
+    if (sel.mode === 'fwd') {
+      const step = net.steps[sel.layerIdx];
+      const msg = step?.traces?.[bIdx]?.[sel.l]?.[sel.d];
+      if (!msg) return;
+      badgeEl.className = 'inspector-badge fwd';
+      badgeEl.textContent = 'Forward Trace';
+      traceEl.className = 'inspector-trace';
+      traceEl.textContent = msg;
+      clearBtn.style.display = 'inline-flex';
+      return;
+    }
+
+    badgeEl.className = 'inspector-badge bwd';
+    badgeEl.textContent = 'Backprop ∂L';
+    traceEl.className = 'inspector-trace bwd-trace';
+    clearBtn.style.display = 'inline-flex';
+
+    if (sel.target === 'loss') {
+      traceEl.textContent = net.lossTraces[bIdx][sel.l][sel.d];
+    } else if (sel.target === 'input') {
+      const val = net.gradInputX[bIdx][sel.l][sel.d];
+      traceEl.textContent = `∂L/∂X[b=${bIdx},l=${sel.l},d=${sel.d}] = ${fmtGrad(val)} (accumulated gradient back to input tensor X)`;
+    } else if (sel.target === 'weight') {
+      const step = net.steps[sel.layerIdx];
+      const terms = [];
+      for (let l = 0; l < state.L; l++) {
+        const xVal = step.input[bIdx][l][sel.r];
+        const gyVal = step.gradOutput[bIdx][l][sel.c];
+        terms.push(`(${fmt(xVal)}×${fmtGrad(gyVal)})`);
+      }
+      const gW = step.gradW[sel.r][sel.c];
+      traceEl.textContent = `∂L/∂W[${sel.r},${sel.c}] = Σₗ X[l,${sel.r}]·∂L/∂Z[l,${sel.c}] = ${terms.join(' + ')} = ${fmtGrad(gW)}`;
+    } else if (sel.target === 'bias') {
+      const step = net.steps[sel.layerIdx];
+      const terms = [];
+      for (let l = 0; l < state.L; l++) {
+        terms.push(fmtGrad(step.gradOutput[bIdx][l][sel.c]));
+      }
+      const gB = step.gradB[sel.c];
+      traceEl.textContent = `∂L/∂b[${sel.c}] = Σₗ ∂L/∂Z[l,${sel.c}] = ${terms.join(' + ')} = ${fmtGrad(gB)}`;
+    } else if (sel.target === 'W_gate') {
+      const step = net.steps[sel.layerIdx];
+      traceEl.textContent = `∂L/∂W_gate[${sel.r},${sel.c}] = ${fmtGrad(step.gradWgate[sel.r][sel.c])} (router gradient for feature ${sel.r} -> expert E${sel.c})`;
+    } else if (sel.target === 'b_gate') {
+      const step = net.steps[sel.layerIdx];
+      traceEl.textContent = `∂L/∂b_gate[${sel.c}] = ${fmtGrad(step.gradBgate[sel.c])} (router bias gradient for expert E${sel.c})`;
+    } else if (sel.target === 'E_W') {
+      const step = net.steps[sel.layerIdx];
+      traceEl.textContent = `∂L/∂W_E${sel.expertIdx}[${sel.r},${sel.c}] = ${fmtGrad(step.gradExperts[sel.expertIdx].dW[sel.r][sel.c])} (scaled by routing weights g)`;
+    } else if (sel.target === 'E_b') {
+      const step = net.steps[sel.layerIdx];
+      traceEl.textContent = `∂L/∂b_E${sel.expertIdx}[${sel.c}] = ${fmtGrad(step.gradExperts[sel.expertIdx].dB[sel.c])} (scaled by routing weights g)`;
+    } else if (sel.target === 'layer') {
+      const step = net.steps[sel.layerIdx];
+      traceEl.textContent = step.gradTraces[bIdx][sel.l][sel.d];
+    }
+  }
+
+  function removeLayer(idx) {
+    state.layers.splice(idx, 1);
+    state.selection = null;
+    state.stepCount = 0;
+    state.prevLoss = null;
+    render();
+  }
+
+  function moveLayer(idx, dir) {
+    const target = idx + dir;
+    if (target < 0 || target >= state.layers.length) return;
+    const temp = state.layers[idx];
+    state.layers[idx] = state.layers[target];
+    state.layers[target] = temp;
+    state.selection = null;
+    state.stepCount = 0;
+    state.prevLoss = null;
+    render();
+  }
+
+  function randomizeWeights() {
+    state.layers.forEach(layer => {
+      if (layer.type === 'linear') {
+        layer.W = layer.W.map(row => row.map(() => nextWeightVal()));
+        layer.b = layer.b.map(() => nextWeightVal());
+      } else if (layer.type === 'moe') {
+        layer.W_gate = layer.W_gate.map(row => row.map(() => nextWeightVal()));
+        layer.b_gate = layer.b_gate.map(() => nextWeightVal());
+        layer.experts.forEach(exp => {
+          exp.W = exp.W.map(row => row.map(() => nextWeightVal()));
+          exp.b = exp.b.map(() => nextWeightVal());
+        });
+      }
+    });
+    state.text.emb = state.text.emb.map((row, i) => (i === 0 ? row : row.map(() => freshEmbVal())));
+    if (state.head.cW) {
+      const Dh = state.head.cW.length;
+      state.head.cW = state.head.cW.map(row => row.map(() => headInitVal(Dh)));
+      state.head.cb = state.head.cb.map(() => 0);
+    }
+    if (state.head.W) {
+      const Dh = state.head.W.length;
+      state.head.W = state.head.W.map(row => row.map(() => headInitVal(Dh)));
+      state.head.b = state.head.b.map(() => 0);
+    }
+    if (state.image.W) {
+      const K = state.image.W.length;
+      state.image.W = state.image.W.map(row => row.map(() => imgInitVal(K)));
+      state.image.b = state.image.b.map(() => 0);
+    }
+    state.stepCount = 0;
+    state.prevLoss = null;
+    render();
+  }
+
+  const ghostEl = document.getElementById('dragGhost');
+  let dragStart = null;
+  const viewportEl = document.getElementById('viewport');
+
+  function clearDragUI() {
+    ghostEl.style.display = 'none';
+    document.querySelectorAll('.drop-slot.drag-over').forEach(s => s.classList.remove('drag-over'));
+    document.body.style.cursor = '';
+  }
+
+  document.querySelectorAll('.palette-item').forEach(item => {
+    item.addEventListener('pointerdown', e => {
+      if ((e.pointerType === 'mouse' && e.button !== 0) || e.target.closest('button')) return;
+      pointerDragType = item.getAttribute('data-type');
+      pointerDragMoved = false;
+      dragStart = { x: e.clientX, y: e.clientY };
+      ghostEl.textContent = `+ ${getLayerMeta(pointerDragType).title}`;
+      e.preventDefault();
+    });
+  });
+
+  document.addEventListener('pointermove', e => {
+    if (!pointerDragType) return;
+    if (!pointerDragMoved && Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) < 5) return;
+    pointerDragMoved = true;
+    document.body.style.cursor = 'grabbing';
+    ghostEl.style.display = 'block';
+    ghostEl.style.left = `${e.clientX + 12}px`;
+    ghostEl.style.top = `${e.clientY + 12}px`;
+    const closest = findClosestDropSlot(e.clientX, e.clientY);
+    document.querySelectorAll('.drop-slot').forEach(s => s.classList.toggle('drag-over', s === closest));
+    // auto-scroll canvas near its edges
+    const vp = document.getElementById('viewport').getBoundingClientRect();
+    if (e.clientX > vp.right - 50) viewportEl.scrollLeft += 18;
+    else if (e.clientX < vp.left + 50 && e.clientX > vp.left - 200) viewportEl.scrollLeft -= 18;
+  });
+
+  document.addEventListener('pointerup', e => {
+    if (!pointerDragType) return;
+    const type = pointerDragType;
+    const moved = pointerDragMoved;
+    pointerDragType = null;
+    pointerDragMoved = false;
+    const closest = findClosestDropSlot(e.clientX, e.clientY);
+    clearDragUI();
+    if (moved && closest) {
+      insertLayerAt(type, parseInt(closest.getAttribute('data-insert-idx'), 10));
+    }
+  });
+
+  document.addEventListener('pointercancel', () => {
+    pointerDragType = null;
+    pointerDragMoved = false;
+    clearDragUI();
+  });
+
+  document.querySelectorAll('.insert-btn').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const type = btn.getAttribute('data-quick-type');
+      if (type) insertLayerAt(type, state.layers.length);
+    });
+  });
+
+  function insertLayerAt(type, insertIdx) {
+    let inDim = state.D;
+    for (let i = 0; i < insertIdx; i++) {
+      if (state.layers[i].type === 'linear' || state.layers[i].type === 'moe') {
+        inDim = state.layers[i].outDim;
+      }
+    }
+    const newLayer = createLayerObject(type, inDim);
+    state.layers.splice(insertIdx, 0, newLayer);
+    state.selection = null;
+    state.stepCount = 0;
+    state.prevLoss = null;
+    render();
+  }
+
+  function adjustZoom(delta) {
+    state.zoom = Math.max(0.4, Math.min(1.6, Math.round((state.zoom + delta) * 10) / 10));
+    render();
+  }
+
+  function resetZoom() {
+    state.zoom = 1.0;
+    render();
+  }
+
+  function loadPreset(name) {
+    state.selection = null;
+    state.stepCount = 0;
+    state.prevLoss = null;
+
+    if (name === 'moe') {
+      state.B = 1;
+      state.L = 5;
+      state.D = 2;
+      state.activeBatch = 0;
+      state.lossType = 'mse';
+      state.inputTensor = [[
+        [1.0, -2.0],
+        [0.5, 1.0],
+        [-1.0, 3.0],
+        [2.0, 0.0],
+        [0.0, -1.5]
+      ]];
+      state.layers = [
+        createLayerObject('moe', 2, { numExperts: 3, topK: 2, outDim: 3, auxWeight: 0.01 }),
+        createLayerObject('relu', 3)
+      ];
+      state.targetTensor = [[
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.5, 0.0, 0.0],
+        [0.0, 0.0, 0.5]
+      ]];
+      state.selection = { mode: 'fwd', target: 'layer', layerIdx: 0, l: 0, d: 0 };
+      applyTextPreset('the cat sat on mat', state.inputTensor);
+    } else if (name === 'single') {
+      state.B = 1;
+      state.L = 5;
+      state.D = 2;
+      state.activeBatch = 0;
+      state.lossType = 'mse';
+      state.inputTensor = [[
+        [1.0, -2.0],
+        [0.5, 1.0],
+        [-1.0, 3.0],
+        [2.0, 0.0],
+        [0.0, -1.5]
+      ]];
+      state.layers = [
+        createLayerObject('linear', 2, {
+          outDim: 3,
+          W: [
+            [1.0, 0.0, -1.0],
+            [0.5, 2.0, 1.0]
+          ],
+          b: [0.1, -0.5, 0.2]
+        }),
+        createLayerObject('relu', 3)
+      ];
+      state.targetTensor = [[
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [1.5, 0.0, 0.0],
+        [0.0, 0.0, 0.5]
+      ]];
+      state.selection = { mode: 'bwd', target: 'weight', layerIdx: 0, r: 0, c: 0 };
+      applyTextPreset('the cat sat on mat', state.inputTensor);
+    } else if (name === 'mlp') {
+      state.B = 1;
+      state.L = 4;
+      state.D = 2;
+      state.activeBatch = 0;
+      state.lossType = 'ce';
+      state.inputTensor = [[
+        [1.0, -1.0],
+        [0.5, 2.0],
+        [-1.5, 0.5],
+        [1.2, 1.2]
+      ]];
+      state.layers = [
+        createLayerObject('linear', 2, { outDim: 4 }),
+        createLayerObject('gelu', 4),
+        createLayerObject('linear', 4, { outDim: 2 }),
+        createLayerObject('softmax', 2)
+      ];
+      state.targetTensor = [[
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [1.0, 0.0],
+        [0.0, 1.0]
+      ]];
+      state.selection = { mode: 'bwd', target: 'loss', layerIdx: -1, l: 0, d: 0 };
+      applyTextPreset('i love deep learning', state.inputTensor);
+    } else if (name === 'transformer') {
+      state.B = 1;
+      state.L = 4;
+      state.D = 3;
+      state.activeBatch = 0;
+      state.lossType = 'mse';
+      state.inputTensor = [[
+        [1.0, 0.0, -1.0],
+        [0.0, 1.0, 0.5],
+        [-0.5, 0.5, 1.0],
+        [1.0, -1.0, 0.0]
+      ]];
+      state.layers = [
+        createLayerObject('layernorm', 3),
+        createLayerObject('attention', 3),
+        createLayerObject('residual', 3, { alpha: 1.0 }),
+        createLayerObject('linear', 3, { outDim: 3 })
+      ];
+      state.targetTensor = [[
+        [0.5, 0.0, -0.5],
+        [0.0, 0.8, 0.2],
+        [-0.2, 0.4, 0.9],
+        [0.8, -0.7, 0.0]
+      ]];
+      state.selection = { mode: 'bwd', target: 'layer', layerIdx: 1, l: 0, d: 0 };
+      applyTextPreset('attention is all you', state.inputTensor);
+    }
+    render();
+  }
+
+  document.getElementById('topBatchInput').addEventListener('change', e => onDimChange('B', e.target.value));
+  document.getElementById('topSeqInput').addEventListener('change', e => onDimChange('L', e.target.value));
+  document.getElementById('topDimInput').addEventListener('change', e => onDimChange('D', e.target.value));
+  document.getElementById('topBatchSliceSelect').addEventListener('change', e => onBatchSelect(e.target.value));
+  document.getElementById('clearHighlightBtn').addEventListener('click', clearHighlight);
+
+  document.getElementById('stepSgdBtn').addEventListener('click', () => stepSGD(1));
+  document.getElementById('train10Btn').addEventListener('click', () => stepSGD(10));
+  document.getElementById('lrInput').addEventListener('change', e => {
+    state.lr = Math.max(0.0001, parseFloat(e.target.value) || 0.1);
+  });
+
+  document.querySelectorAll('.view-toggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.viewMode = btn.getAttribute('data-mode');
+      render();
+    });
+  });
+
+  document.querySelectorAll('#inputModeToggle button').forEach(btn => btn.addEventListener('click', () => setInputMode(btn.getAttribute('data-input'))));
+  document.getElementById('headToggleBtn').addEventListener('click', onHeadToggle);
+  document.getElementById('presetMoeBtn').addEventListener('click', () => loadPreset('moe'));
+  document.getElementById('presetSingleBtn').addEventListener('click', () => loadPreset('single'));
+  document.getElementById('presetMlpBtn').addEventListener('click', () => loadPreset('mlp'));
+  document.getElementById('presetTransBtn').addEventListener('click', () => loadPreset('transformer'));
+  document.getElementById('randWeightsBtn').addEventListener('click', () => randomizeWeights());
+
+  document.getElementById('zoomOutBtn').addEventListener('click', () => adjustZoom(-0.1));
+  document.getElementById('zoomInBtn').addEventListener('click', () => adjustZoom(0.1));
+  document.getElementById('zoomResetBtn').addEventListener('click', () => resetZoom());
+
+  initImageDefaults();
+  loadPreset('moe');
+</script>
+</body>
+</html>
